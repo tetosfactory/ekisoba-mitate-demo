@@ -48,21 +48,32 @@ const guestFiles = readdirSync(join(root, 'assets', 'customers'))
   .sort();
 const guestData = Object.fromEntries(guestFiles.map((file) => [file, guestImage(file)]));
 
+// 仕入れ箱はCSS、抽選結果は食材キーに対応する画像として埋め込む。
+const gachaFiles = readdirSync(join(root, 'assets', 'gacha'))
+  .filter((file) => file.endsWith('.webp') && !file.startsWith('crate-'));
+const gachaData = Object.fromEntries(gachaFiles.map((file) => [
+  file.slice(0, -5), dataUri('assets/gacha/' + file)
+]));
+
 const index = text('index.html');
 const scripts = [...index.matchAll(/<script defer src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+const GACHA_ART_PATH = "'assets/gacha/' + itemKey + '.webp'";
 const GUEST_PATH = `'url("assets/customers/' + guest.image + '.png")'`;
 
 const inlineScripts = scripts.map((src) => {
   let code = text(src);
   if (src === 'app.js') {
     if (!code.includes(GUEST_PATH)) throw new Error('app.js のお客さん画像パスの組み立てが見つかりません');
+    if (!code.includes(GACHA_ART_PATH)) throw new Error('app.js の食材画像パスの組み立てが見つかりません');
+    code = code.replace(GACHA_ART_PATH, 'GACHA_ILLUSTRATION_DATA[itemKey]');
     code = code.replace(GUEST_PATH, `'url("' + GUEST_IMAGE_DATA[guest.image] + '")'`);
   }
   if (code.includes('</script')) throw new Error(src + ' に </script が含まれています');
   return code;
 });
 const appAt = scripts.indexOf('app.js');
-inlineScripts.splice(appAt, 0, 'const GUEST_IMAGE_DATA = ' + JSON.stringify(guestData) + ';\n');
+inlineScripts.splice(appAt, 0, 'const GUEST_IMAGE_DATA = ' + JSON.stringify(guestData) + ';\n' +
+  'const GACHA_ILLUSTRATION_DATA = ' + JSON.stringify(gachaData) + ';\n');
 
 let html = index
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>\n' + css + '\n</style>')

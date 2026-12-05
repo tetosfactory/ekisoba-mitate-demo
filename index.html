@@ -41,24 +41,45 @@
       <div><small id="prep-day"></small><h2 id="prep-title">朝の仕込み</h2></div>
       <button id="skip-practice-prep" hidden>練習をスキップ</button>
     </header>
-    <p id="practice-knead-help" class="practice-instructions" hidden>指を置いたまま点線に沿って円を描きます。青なら少し速く、赤なら少しゆっくり。緑の速さで回し続けましょう。</p>
+    <p id="practice-knead-help" class="practice-instructions" hidden>① 挽き立て：石臼の取っ手に指を置き、円を描いて回します。緑の速さで回すほど早く粉がたまります。② 打ち立て：動く印が真ん中の緑に来た瞬間にタップして、包丁で5回切ります。太さがそろうほど上出来です。</p>
     <p id="prep-bonus" hidden></p>
     <p id="prep-limited" class="limited-note" hidden></p>
     <div id="morning-workspace">
       <div id="knead-workspace">
-        <p>生地の周りを指でくるくる。緑の速さを保とう。</p>
-        <!-- 指で隠れないよう、速さのバーは円の上に置く -->
-        <div class="scale"><span>遅い</span><b>適正</b><span>速い</span></div>
-        <div class="speed"><i id="speed-marker"></i></div>
-        <div id="knead-pad" aria-label="生地を中心に円を描く仕込み台">
-          <div class="orbit"></div><div id="dough"></div><span class="orbit-arrow" aria-hidden="true">↻</span>
+        <ol class="mitate-steps" aria-label="仕込みの手順">
+          <li id="step-mill" class="current">挽き立て</li><li id="step-cut">打ち立て</li><li>茹で立て</li>
+        </ol>
+        <p id="knead-hint">石臼を指でぐるぐる回して、そば粉を挽こう。</p>
+        <div id="mill-stage">
+          <!-- 指で隠れないよう、速さのバーは臼の上に置く -->
+          <div class="scale"><span>遅い</span><b>適正</b><span>速い</span></div>
+          <div class="speed"><i id="speed-marker"></i></div>
+          <div id="knead-pad" aria-label="石臼。中心のまわりに円を描いて回す">
+            <div class="flour-ring" id="flour-ring"></div>
+            <div class="mill-dust" aria-hidden="true"></div>
+            <div id="millstone"><i class="mill-grooves"></i><b class="mill-hole"></b><span class="mill-handle"></span></div>
+            <span class="orbit-arrow" aria-hidden="true">↻</span>
+          </div>
+          <div class="flour-meter" aria-hidden="true"><i id="flour-fill"></i><span>そば粉</span></div>
         </div>
-        <output id="prep-status">触れて回すと開始・6秒間</output>
+        <div id="cut-stage" hidden>
+          <div id="cut-board" aria-label="まな板。印が緑に来たらタップして切る">
+            <div class="cut-flour" aria-hidden="true"></div>
+            <div id="cut-noodles"></div>
+            <div id="dough-sheet"></div>
+            <div class="cut-guide" aria-hidden="true"></div>
+            <div id="knife"><i></i></div>
+            <div class="cut-flash" aria-hidden="true"></div>
+          </div>
+          <div class="cut-bar"><div id="cut-zone"></div><i id="cut-marker"></i></div>
+          <div id="cut-marks" aria-hidden="true"></div>
+        </div>
+        <output id="prep-status">臼に触れて回すと開始</output>
       </div>
     </div>
     <button class="primary" id="open-shop" hidden>朝の暖簾をかける →</button>
     <div id="practice-prep-actions" class="practice-prep-actions" hidden>
-      <button id="retry-practice-prep" hidden>もう一度回す</button>
+      <button id="retry-practice-prep" hidden>もう一度やる</button>
     </div>
   </section>
 
@@ -109,9 +130,11 @@
   <section id="gacha" class="sheet result gacha" hidden>
     <small>閉店後の仕入れ</small><h2>仕入れガチャ</h2>
     <p id="gacha-copy">明日だけ使える限定食材を、1日1回仕入れられます。</p>
-    <button id="gacha-box" class="gacha-box" aria-label="ガチャを引く"><span>仕入れ箱</span><small>タップして開ける</small></button>
+    <button id="gacha-box" class="gacha-box" aria-label="ガチャを引く"><span class="gacha-crate" aria-hidden="true"></span><span>仕入れ箱</span><small>タップして開ける</small></button>
     <div id="gacha-result" class="gacha-result" hidden>
-      <small id="gacha-rarity"></small><b id="gacha-name"></b><span id="gacha-detail"></span>
+      <small id="gacha-rarity"></small>
+      <div class="gacha-art"><img id="gacha-ingredient" width="192" height="192" decoding="async" alt=""></div>
+      <b id="gacha-name"></b><span id="gacha-detail"></span>
     </div>
     <button id="gacha-next" class="primary" hidden>翌日の仕込みへ →</button>
   </section>
@@ -125,6 +148,21 @@
   <div class="dialog-in"><div id="event-face" class="portrait" hidden></div><small id="modal-label"></small>
     <h2 id="modal-title"></h2><div id="modal-copy"></div><button id="dismiss" class="primary">戻る</button>
     <button id="skip-practice-briefing" hidden>練習をスキップ</button>
+  </div>
+</dialog>
+<dialog id="regular-memo" aria-labelledby="memo-title" aria-describedby="memo-clock">
+  <div class="dialog-in">
+    <small>帳場メモ</small>
+    <h2 id="memo-title"></h2>
+    <dl id="memo-details">
+      <div><dt>いつもの</dt><dd id="memo-dish"></dd></div>
+      <div><dt>麺</dt><dd id="memo-noodle"></dd></div>
+      <div><dt>だし</dt><dd id="memo-dashi"></dd></div>
+      <div><dt>具</dt><dd id="memo-topping"></dd></div>
+      <div><dt>薬味</dt><dd id="memo-spices"></dd></div>
+    </dl>
+    <p id="memo-clock"><span id="memo-route"></span>。メモを見ている間も発車時計は進みます。</p>
+    <form method="dialog"><button class="primary">閉じる</button></form>
   </div>
 </dialog>
 <dialog id="knead-popup" aria-labelledby="popup-title">

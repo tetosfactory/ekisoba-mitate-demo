@@ -630,3 +630,553 @@ button { box-shadow:0 2px 0 var(--ink); }
 .seat-quote .special-tag { display:block; width:max-content; max-width:100%; margin:0 auto 2px; padding:1px 6px; border-radius:4px;
   background:var(--red); color:#fff; font-weight:900; font-size:.68rem; line-height:1.25; }
 .seat-quote .special-tag[hidden] { display:none; }
+
+/* ===== 三たての仕込み：挽き立て（石臼）→ 打ち立て（包丁） ===== */
+.mitate-steps { display:flex; justify-content:center; gap:4px; margin:2px auto 6px; padding:0; list-style:none; counter-reset:step; }
+.mitate-steps li { position:relative; padding:3px 9px 3px 7px; border:2px solid var(--ink); border-radius:999px; background:#fff;
+  font-size:.72rem; font-weight:900; color:var(--mute); counter-increment:step; }
+.mitate-steps li::before { content:counter(step) " "; color:var(--mute); }
+.mitate-steps li + li { margin-left:10px; }
+.mitate-steps li + li::after { content:"›"; position:absolute; left:-13px; top:50%; translate:0 -55%; color:var(--ink); font-size:.95rem; }
+.mitate-steps li.current { background:var(--red); color:#fff; box-shadow:0 2px 0 var(--ink); }
+.mitate-steps li.current::before { color:#ffe6a8; }
+.mitate-steps li.done { background:#e5f1df; color:#2c6b2a; }
+.mitate-steps li.done::before { content:"✓ "; color:#2c6b2a; }
+#knead-hint { font-weight:800; }
+#mill-stage[hidden], #cut-stage[hidden] { display:none; }
+
+/* 石臼：木の受け皿の上に、溝を刻んだ上臼と取っ手 */
+#knead-pad { border-color:#7d5a37; box-shadow:inset 0 0 0 6px #b88b58, inset 0 0 26px #6d4a26;
+  background:radial-gradient(circle, #c9a06b 0 60%, #b88b58 61% 100%); }
+.flour-ring { position:absolute; inset:5%; border-radius:50%; pointer-events:none; opacity:0; transition:opacity .2s;
+  background:radial-gradient(circle, transparent 0 58%, #fbf6ea 61%, #efe5cf 72%, #e9dcc0 78%, transparent 82%),
+    radial-gradient(circle, #fffdf6 1px, transparent 1.5px) 0 0/9px 11px; -webkit-mask:radial-gradient(circle, transparent 57%, #000 60%, #000 80%, transparent 83%);
+  mask:radial-gradient(circle, transparent 57%, #000 60%, #000 80%, transparent 83%); }
+#millstone { position:absolute; inset:19%; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle at 38% 32%, #b9b6ad, #8f8b82 55%, #6f6b63);
+  box-shadow:0 7px 0 #55524c, 0 10px 14px #3d2a1680, inset 0 0 0 3px #a4a097; }
+.mill-grooves { position:absolute; inset:9%; border-radius:50%;
+  background:repeating-conic-gradient(from 0deg, #0000 0 11deg, #5f5b5466 11deg 13deg);
+  -webkit-mask:radial-gradient(circle, transparent 0 22%, #000 24%); mask:radial-gradient(circle, transparent 0 22%, #000 24%); }
+.mill-hole { position:absolute; inset:40%; border-radius:50%; background:radial-gradient(circle, #5a3d22 0 35%, #7e5a33 40%, #3e2a17 70%);
+  box-shadow:inset 0 2px 4px #000a; }
+.mill-hole::after { content:""; position:absolute; inset:18%; border-radius:50%;
+  background:radial-gradient(circle, #6b4a2b 1.5px, transparent 2px) 0 0/5px 5px; }
+.mill-handle { position:absolute; top:4%; left:50%; width:16%; aspect-ratio:1; translate:-50% 0; border-radius:50%;
+  background:radial-gradient(circle at 35% 30%, #d9a96b, #9a6533 60%, #6b4220); box-shadow:0 4px 0 #4d2f15, 0 6px 6px #0006; }
+.orbit-arrow { color:#fff8e6; text-shadow:0 1px 2px #0008; }
+.flour-meter { position:relative; width:min(100%, 278px); height:16px; margin:6px auto 0; border:2px solid var(--ink); border-radius:999px;
+  background:#efe6d2; overflow:hidden; }
+.flour-meter i { position:absolute; inset:0 auto 0 0; width:0; background:linear-gradient(90deg, #fffdf6, #f2e6c8); }
+.flour-meter span { position:relative; font-size:.62rem; font-weight:900; color:#6a5532; line-height:12px; }
+
+/* 打ち立て：まな板・切った麺・残りの生地・麺切り包丁 */
+#cut-board { --sheet:1; position:relative; width:min(100%, 300px); height:168px; margin:4px auto 10px; overflow:hidden;
+  border:3px solid #7d5a37; border-radius:10px; touch-action:manipulation; user-select:none; cursor:pointer;
+  background:repeating-linear-gradient(90deg, #d9b47c 0 3px, #dfbd87 4px 22px, #d6b079 24px 28px); box-shadow:inset 0 -6px 0 #b88b58; }
+#cut-noodles { position:absolute; left:8px; top:16px; bottom:22px; display:flex; gap:2px; align-items:stretch; }
+#cut-noodles i { display:block; border-radius:2px; background:linear-gradient(90deg, #9e917b, #c9bda6 45%, #b2a58c);
+  box-shadow:1px 0 0 #7d705b55; animation:strand-in .2s ease-out; }
+#cut-noodles i.perfect { background:linear-gradient(90deg, #8f8570, #ddd3bf 45%, #b8ac94); }
+@keyframes strand-in { from { transform:translateX(18px); opacity:.3; } }
+#dough-sheet { position:absolute; right:8px; top:16px; bottom:22px; width:calc(var(--sheet) * 58% + 6px); border-radius:4px;
+  background:linear-gradient(180deg, transparent 0 32%, #8d806a33 33%, transparent 35% 65%, #8d806a33 66%, transparent 68%),
+    radial-gradient(circle, #8b7e6a55 1px, transparent 1.5px) 0 0/8px 9px, linear-gradient(90deg, #bfb39c, #d6cbb5 30%, #c8bca5);
+  box-shadow:2px 3px 0 #8d6b45aa; transition:width .15s ease-out; }
+#knife { position:absolute; top:-4px; right:calc(var(--sheet) * 58% + 6px + 8px); width:30px; height:150px; translate:50% -24px;
+  pointer-events:none; transition:right .15s ease-out; }
+#knife::before { content:""; position:absolute; left:2px; right:2px; top:26px; bottom:0; border-radius:0 0 3px 3px;
+  background:linear-gradient(90deg, #8e979c, #e9eef0 40%, #b7c0c4 70%, #737b80); box-shadow:2px 0 0 #4b5256; }
+#knife i { position:absolute; left:-6px; right:-6px; top:0; height:28px; border-radius:6px;
+  background:linear-gradient(180deg, #7a4a24, #4f2e13); box-shadow:0 2px 0 #2b190a; }
+#knife.chop { animation:chop .2s ease-in; }
+@keyframes chop { 0% { translate:50% -24px; } 45% { translate:50% 6px; } 100% { translate:50% -24px; } }
+.cut-bar { position:relative; width:min(100%, 278px); height:16px; margin:0 auto; border:2px solid var(--ink); border-radius:999px;
+  background:linear-gradient(90deg, #c66342, #e8b04a 30%, #e8b04a 70%, #c66342); }
+#cut-zone { --zone:16%; position:absolute; top:0; bottom:0; left:50%; width:var(--zone); translate:-50% 0; background:#5fa35f;
+  box-shadow:0 0 0 2px #fff inset; }
+#cut-marker { position:absolute; top:-6px; bottom:-6px; left:0; width:5px; translate:-50% 0; background:var(--ink); border:1px solid #fff; border-radius:2px; }
+#cut-marks { display:flex; justify-content:center; gap:6px; margin:8px auto 0; }
+#cut-marks i { width:12px; height:12px; border-radius:50%; border:2px solid var(--ink); background:#fff; }
+#cut-marks i.perfect { background:#5fa35f; }
+#cut-marks i.miss { background:var(--red); }
+#knead-popup #cut-board { height:140px; }
+@media (prefers-reduced-motion: reduce) { #knife.chop, #cut-noodles i { animation:none; } }
+/* 下臼と影は回さない。回るのは上臼だけ */
+#knead-pad::before { content:""; position:absolute; inset:19%; border-radius:50%; background:#6f6b63;
+  box-shadow:0 7px 0 #55524c, 0 10px 14px #3d2a1680; pointer-events:none; }
+#millstone { box-shadow:inset 0 0 0 3px #a4a097, inset 0 -6px 10px #0003; }
+.flour-meter { height:20px; }
+.flour-meter span { display:block; line-height:16px; }
+#cut-noodles { gap:3px; }
+#cut-noodles span { display:flex; gap:1px; animation:strand-in .2s ease-out; }
+#cut-noodles i { animation:none; }
+#cut-noodles span.perfect i { background:linear-gradient(90deg, #8f8570, #e2d8c4 45%, #b8ac94); }
+#dough-sheet { border-radius:14px 4px 4px 14px; }
+#knife.rest { opacity:0; transition:opacity .3s; }
+.flour-meter { background:#8a6a44; }
+.flour-meter i { background:linear-gradient(90deg, #fffaf0, #f3e7c9); }
+.flour-meter span { color:#fff; text-shadow:0 1px 1px #0008; }
+.flour-meter span { display:none; }
+.flour-meter { height:14px; }
+
+/* 三たての仕込み道具 */
+.mitate-steps li {
+  border-radius: 5px;
+  border-width: 1px;
+  padding: 4px 9px;
+  color: var(--ink);
+  background: linear-gradient(165deg, #fffcf2, #f0e4ce);
+  box-shadow: inset 0 0 0 1px #fff9;
+}
+.mitate-steps li.current {
+  background: linear-gradient(150deg, #d64031, var(--red) 68%);
+  color: white;
+  box-shadow: 0 2px 0 var(--ink), inset 0 0 0 1px #ffdbb566;
+}
+.mitate-steps li.done { background: linear-gradient(150deg, #f3fbdf, #d7ead0); }
+.mitate-steps li + li::after { color: #8c6b3e; }
+
+#knead-pad {
+  isolation: isolate;
+  border: 5px solid #6b4629;
+  background:
+    repeating-radial-gradient(ellipse at 28% 52%, #aa6c3944 0 1px, transparent 2px 9px),
+    repeating-linear-gradient(8deg, #62361620 0 1px, transparent 2px 6px),
+    radial-gradient(ellipse at 32% 20%, #edd0a0, #bd8e5c 74%, #8a5a37);
+  box-shadow: 0 5px 0 #70462c, 0 10px 14px #4a2c232a, inset 0 0 0 3px #e6b67f, inset 0 0 0 7px #814c2d66;
+}
+#knead-pad:active { cursor: grabbing; }
+#knead-pad::before {
+  inset: 17.5%;
+  border: 1px solid #393c3e;
+  background: radial-gradient(ellipse at 35% 20%, #777b78, #414644 74%, #303533);
+  box-shadow: 0 8px 0 #393b36, 0 12px 10px #33251fa6, inset 0 0 0 2px #969387;
+}
+#knead-pad::after { z-index: 3; }
+#millstone {
+  --stone-grain:
+    radial-gradient(circle, #eef0e39c 0 .55px, transparent .85px) 1px 2px / 5px 7px,
+    radial-gradient(circle, #2f3530a3 0 .65px, transparent 1px) 0 0 / 7px 9px,
+    radial-gradient(ellipse, #dadac46b 0 1px, transparent 1.6px) 3px 4px / 11px 13px;
+  z-index: 2;
+  border: 1px solid #505652;
+  background: var(--stone-grain), radial-gradient(circle at 33% 28%, #c8c9bb, #92988d 62%, #686e67);
+  box-shadow: inset 0 0 0 3px #c4c3b7, inset 0 0 0 5px #484f4470, inset 0 -9px 10px #33393348;
+}
+.mill-grooves {
+  inset: 9%;
+  background:
+    repeating-conic-gradient(from 9deg, transparent 0 14deg, #343b336e 14deg 15.2deg, #f4f0d55a 15.2deg 16deg, transparent 16deg 20deg),
+    repeating-radial-gradient(circle, transparent 0 8px, #454d4071 9px, #ebebcc85 10px, transparent 11px 16px);
+  -webkit-mask: radial-gradient(circle, transparent 0 24%, black 25% 70%, transparent 72%);
+  mask: radial-gradient(circle, transparent 0 24%, black 25% 70%, transparent 72%);
+}
+.mill-hole {
+  inset: 39%;
+  border: 2px solid #626960;
+  background: radial-gradient(circle at 45% 65%, #4a3829 0 31%, #302d25 58%, #1f2520 65%);
+  box-shadow: inset 1px 3px 4px #1f231ed9, 0 1px 0 #d8d7c5b0;
+}
+.mill-hole::after {
+  inset: 30% 18% 13% 24%;
+  border-radius: 38% 46% 46% 47%;
+  background:
+    radial-gradient(ellipse at 60% 40%, #ccaa72 0 1.2px, transparent 1.6px) 1px 1px / 6px 6px,
+    radial-gradient(ellipse, #9c754b 0 1px, transparent 1.6px) 0 2px / 5px 4px;
+}
+.mill-handle {
+  top: 1%;
+  width: 16%;
+  aspect-ratio: .82;
+  border: 1px solid #51301d;
+  border-radius: 52% 48% 43% 43%;
+  background:
+    repeating-linear-gradient(96deg, #723d2440 0 1px, transparent 2px 4px),
+    linear-gradient(100deg, #754a2e, #d7a374 36%, #a76e45 70%, #643e29);
+  box-shadow: 0 3px 0 #583a29, 1px 6px 5px #1d1b1580, inset 0 2px 2px #f4cea1;
+}
+.flour-ring {
+  z-index: 1;
+  inset: 3%;
+  background:
+    radial-gradient(circle, #fff6de 0 .7px, transparent 1.4px) 0 0 / 7px 9px,
+    radial-gradient(circle, #e4c794 0 1px, transparent 1.9px) 2px 4px / 11px 13px,
+    conic-gradient(from 15deg, #fff2d6, #caab79, #fff7e0 30%, #f1dcb2 52%, #d6b68a 70%, #fff2d6);
+  -webkit-mask: radial-gradient(circle, transparent 52%, black 55% 64%, #0008 65%, transparent 70%);
+  mask: radial-gradient(circle, transparent 52%, black 55% 64%, #0008 65%, transparent 70%);
+}
+.mill-dust {
+  position: absolute;
+  z-index: 2;
+  inset: 4%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 22% 21%, #fff3d6 0 1.3px, transparent 2.2px),
+    radial-gradient(circle at 77% 25%, #fff7e4 0 1.5px, transparent 2.4px),
+    radial-gradient(circle at 14% 63%, #fae5bb 0 1.1px, transparent 2px),
+    radial-gradient(circle at 81% 74%, #fff7e4 0 1.2px, transparent 2.1px),
+    radial-gradient(circle at 39% 83%, #fff3d6 0 1.4px, transparent 2px),
+    radial-gradient(circle at 63% 89%, #fff7e4 0 1.1px, transparent 2px);
+}
+#knead-pad.is-grinding .mill-dust { animation: mill-dust .7s ease-out infinite; }
+@keyframes mill-dust {
+  from { transform: scale(.83) rotate(-9deg); opacity: 0; }
+  38% { opacity: .9; }
+  to { transform: scale(1.07) rotate(3deg); opacity: 0; }
+}
+#mill-stage .orbit-arrow {
+  z-index: 3;
+  top: 4%;
+  right: 10%;
+  color: #fff7db;
+  text-shadow: 0 1px 3px #412918, 0 1px 1px #412918;
+}
+#mill-stage .speed, .cut-bar {
+  box-shadow: inset 0 1px 3px #25201a7a, 0 1px 0 #fff;
+}
+.flour-meter {
+  border: 1px solid #63472f;
+  background: #9c774f;
+  box-shadow: inset 0 1px 3px #67402d75, 0 1px 0 #fff;
+}
+.flour-meter i {
+  background: radial-gradient(circle, #b6976c88 0 .55px, transparent 1.2px) 0 0 / 5px 7px,
+    linear-gradient(180deg, #fff8df, #d8ba8a);
+  border-radius: inherit;
+}
+
+#cut-board {
+  isolation: isolate;
+  border-color: #805132;
+  background:
+    radial-gradient(ellipse at 17% 16%, #fff4dbba 0%, transparent 33%),
+    repeating-radial-gradient(ellipse at 80% -100%, #a3704045 0 1px, transparent 2px 8px),
+    repeating-linear-gradient(96deg, #7744211c 0 1px, transparent 2px 5px),
+    linear-gradient(120deg, #e5bf8c, #c69461 75%, #b98759);
+  box-shadow: 0 4px 0 #6f4328, 0 8px 12px #4a2c2326, inset 0 0 0 2px #fff0c880, inset 0 -5px 0 #9a6236;
+}
+#cut-board::before {
+  content: "";
+  position: absolute;
+  inset: 5px 7px 10px;
+  border: 1px solid #81553666;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 #ffdda683;
+  pointer-events: none;
+}
+.cut-flour {
+  position: absolute;
+  inset: 7% 4% 12%;
+  background:
+    radial-gradient(ellipse at 48% 40%, #ffedc994 0 10%, transparent 49%),
+    radial-gradient(ellipse at 76% 79%, #fff2d7a0 0 5%, transparent 35%),
+    radial-gradient(circle, #fff4dd 0 .5px, transparent 1.2px) 0 0 / 7px 11px,
+    radial-gradient(circle, #fff4ddd9 0 .7px, transparent 1.3px) 4px 6px / 13px 9px;
+  -webkit-mask: radial-gradient(ellipse, #000 0 56%, transparent 80%);
+  mask: radial-gradient(ellipse, #000 0 56%, transparent 80%);
+  pointer-events: none;
+}
+#cut-noodles {
+  z-index: 1;
+  left: 7%;
+  right: 7%;
+  top: 22%;
+  bottom: 17%;
+  gap: 2px;
+  transform: rotate(-1deg);
+}
+#cut-noodles span { flex: 0 1 auto; min-width: 0; gap: 1px; }
+#cut-noodles i {
+  flex: 0 1 auto;
+  min-width: 0;
+  border: 1px solid #674b354d;
+  border-radius: 42% 45% 28% 30% / 3% 2% 2% 3%;
+  background: linear-gradient(90deg, #907858, #cfba93 46%, #a18664 84%, #725640);
+  box-shadow: 1px 1px 1px #5038244d;
+}
+#cut-noodles i:nth-child(even) { margin: 2px 0 -2px; }
+#cut-noodles span.perfect i {
+  background: linear-gradient(90deg, #8d7658, #f7e7bd 43%, #bfaa89 77%, #93785a);
+}
+#dough-sheet {
+  z-index: 2;
+  top: 22%;
+  bottom: 17%;
+  border: 1px solid #917957;
+  border-radius: 11px 6px 6px 11px;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 25%, #806d4a52 27%, #fff5d6af 29%, transparent 31%),
+    radial-gradient(circle, #896d4f88 0 .5px, transparent 1.2px) 0 0 / 6px 8px,
+    linear-gradient(105deg, #ae9776, #e8d8b3 28%, #d8bf97 80%, #ae936f);
+  box-shadow: 2px 2px 0 #a08666, 3px 4px 0 #7f654a, 5px 7px 7px #58452c51, inset 0 1px 0 #fff1d0;
+}
+#dough-sheet::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -4px;
+  left: 0;
+  height: 7px;
+  border-radius: 0 0 7px 8px;
+  background: repeating-linear-gradient(#e0c9a6 0 1px, #977d5a 1px 2px);
+}
+.cut-guide {
+  position: absolute;
+  z-index: 3;
+  top: 13%;
+  right: 8px;
+  width: min(calc(var(--sheet) * 58% + 12px), 76%);
+  height: 15%;
+  min-height: 14px;
+  border: 1px solid #81532f;
+  border-radius: 3px 5px 4px 4px;
+  background:
+    repeating-linear-gradient(4deg, #854a2b36 0 1px, transparent 2px 4px),
+    linear-gradient(180deg, #f0cc92, #cf9a63 64%, #a26b43);
+  box-shadow: 0 2px 0 #784e32, 1px 3px 4px #4a2d2452, inset 0 1px 0 #ffecbd;
+  transition: width .15s ease-out;
+  pointer-events: none;
+}
+#knife {
+  z-index: 4;
+  top: 1%;
+  width: clamp(23px, 8vw, 34px);
+  height: 90%;
+  translate: 50% -10%;
+  filter: drop-shadow(2px 3px 2px #472d1f70);
+}
+#knife::before {
+  inset: 19% 1px 1% 0;
+  border: 1px solid #5c636c;
+  border-radius: 1px 3px 4px 1px;
+  background:
+    linear-gradient(78deg, transparent 0 28%, #fff9 35%, transparent 49%) 0 0 / 100% 100%,
+    linear-gradient(90deg, #50636c, #ecf3f3 12%, #d6dce0 38%, #89979c 72%, #c0cccc 88%, #56676e);
+  box-shadow: inset 2px 0 0 #edf7f9, inset -2px 0 0 #55666a;
+}
+#knife i {
+  top: 3%;
+  left: -4px;
+  right: -4px;
+  height: 19%;
+  border: 1px solid #4a2e21;
+  border-radius: 5px 7px 5px 5px;
+  background:
+    radial-gradient(circle at 69% 50%, #fff2ce 0 1.1px, #a68c5e 1.6px, transparent 2.2px),
+    radial-gradient(circle at 29% 50%, #fff2ce 0 1.1px, #a68c5e 1.6px, transparent 2.2px),
+    repeating-linear-gradient(4deg, #4b2a2738 0 1px, transparent 2px 4px),
+    linear-gradient(180deg, #a86c4c, #5e3929);
+  box-shadow: inset 0 1px 0 #e4ac85, 0 2px 0 #4a3328;
+}
+#knife.chop { animation: noodle-chop .2s ease-in; }
+@keyframes noodle-chop {
+  0%, 100% { translate: 50% -10%; }
+  45% { translate: 50% 4%; }
+}
+.cut-flash {
+  position: absolute;
+  z-index: 5;
+  right: calc(var(--sheet) * 58% + 14px);
+  bottom: 12%;
+  width: 35%;
+  height: 28%;
+  transform: translateX(50%);
+  opacity: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 24% 46%, #fff8d6 0 1.5px, transparent 3px),
+    radial-gradient(circle at 42% 28%, #fff 0 1.5px, transparent 3px),
+    radial-gradient(circle at 68% 68%, #fff7cf 0 1px, transparent 2.5px),
+    radial-gradient(circle at 81% 38%, #fff 0 1px, transparent 2.5px),
+    radial-gradient(ellipse, #fff9c887, #ffda7645 33%, transparent 66%);
+}
+#cut-board[data-cut="perfect"] #knife.chop + .cut-flash { animation: cut-spark .34s ease-out; }
+@keyframes cut-spark {
+  0% { opacity: 0; transform: translateX(50%) scale(.4); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(50%) scale(1.4); }
+}
+#cut-board[data-finish] .cut-guide, #cut-board[data-finish] #dough-sheet { visibility: hidden; }
+#cut-board[data-finish="perfect"] {
+  border-color: #ad7928;
+  animation: cut-complete .64s ease-out;
+  box-shadow: 0 4px 0 #734827, 0 0 0 3px #e6b64c62, inset 0 0 0 2px #ffedb6;
+}
+@keyframes cut-complete {
+  0% { box-shadow: 0 4px 0 #734827, 0 0 0 2px #ffe4a1, inset 0 0 22px #fff0b4; }
+  55% { box-shadow: 0 4px 0 #734827, 0 0 0 6px #edba595f, inset 0 0 45px #ffedb6; }
+  100% { box-shadow: 0 4px 0 #734827, 0 0 0 3px #e6b64c62, inset 0 0 0 2px #ffedb6; }
+}
+#knead-workspace:has(#cut-board[data-finish="perfect"]) #knead-hint {
+  color: #833e16;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #ffe29b;
+}
+.cut-bar { margin-top: 12px; border-width: 1px; }
+#cut-zone { background: linear-gradient(180deg, #86be55, #438544); }
+#cut-marks i { background: #f0e8d6; border-width: 1px; }
+#cut-marks i.perfect { background: #448345; box-shadow: inset 0 0 0 2px #dcf1bc; }
+#cut-marks i.miss { background: var(--red); box-shadow: inset 0 0 0 2px #ffe3d1; }
+@media (prefers-reduced-motion: reduce) {
+  #knead-pad.is-grinding .mill-dust, #knife.chop,
+  #cut-board[data-cut="perfect"] #knife.chop + .cut-flash,
+  #cut-board[data-finish="perfect"], #cut-noodles span { animation: none; }
+  .cut-guide, #knife, #dough-sheet { transition: none; }
+}
+
+/* 仕入れ箱と食材のイラスト */
+.gacha-box {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 2px;
+  width: min(100%, 258px);
+  aspect-ratio: auto;
+  min-height: 0;
+  margin: 14px auto 18px;
+  padding: 0 12px 13px;
+  background: radial-gradient(ellipse at 50% 28%, #527a68, var(--ink) 69%);
+  border-color: var(--ink);
+  box-shadow: 0 4px 0 var(--ink), inset 0 0 0 1px #f4e0a974;
+}
+.gacha-box:hover:enabled { background: radial-gradient(ellipse at 50% 28%, #60846a, var(--ink) 72%); }
+.gacha-box > span.gacha-crate {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: clamp(122px, 24dvh, 194px);
+  font-size: inherit;
+}
+.gacha-crate::before, .gacha-crate::after {
+  content: "";
+  position: absolute;
+  inset: 3px 0 4px;
+  background: url("assets/gacha/crate-closed.webp") center bottom / contain no-repeat;
+  filter: drop-shadow(0 6px 5px #102b2499);
+}
+.gacha-crate::after {
+  background-image: url("assets/gacha/crate-open.webp");
+  opacity: 0;
+}
+.gacha-box.opening .gacha-crate::before { animation: crate-closed .9s steps(1, end) forwards; }
+.gacha-box.opening .gacha-crate::after { animation: crate-open .9s linear forwards; }
+@keyframes crate-closed { 0%, 46% { opacity: 1; } 47%, 100% { opacity: 0; } }
+@keyframes crate-open {
+  0%, 46% { opacity: 0; transform: scale(.98); }
+  47% { opacity: 1; }
+  65% { opacity: 1; transform: scale(1.07); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.gacha-box small { background: #142f2dd9; }
+.gacha-result {
+  --gacha-board: #eaf3e3;
+  --gacha-rim: #a3b696;
+  --gacha-light: #fffef5;
+  position: relative;
+  isolation: isolate;
+  justify-items: center;
+  gap: 3px;
+  padding: 9px 10px 13px;
+  background: var(--gacha-board);
+  box-shadow: 0 4px 0 var(--ink), inset 0 0 0 2px var(--gacha-rim);
+}
+.gacha-result[data-rarity] { background: var(--gacha-board); }
+.gacha-result[data-rarity="rare"] {
+  --gacha-board: #e9eefb;
+  --gacha-rim: #93a5c8;
+  --gacha-light: #fcfdff;
+}
+.gacha-result[data-rarity="super"] {
+  --gacha-board: #ffefb9;
+  --gacha-rim: #d59031;
+  --gacha-light: #fffbe8;
+}
+.gacha-art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 246px);
+  height: clamp(115px, 22dvh, 179px);
+  background:
+    radial-gradient(ellipse at center, var(--gacha-light) 3%, transparent 68%),
+    repeating-conic-gradient(from 3deg, #fff8 0 3deg, transparent 3deg 21deg);
+  -webkit-mask: radial-gradient(ellipse, #000 56%, transparent 94%);
+  mask: radial-gradient(ellipse, #000 56%, transparent 94%);
+}
+.gacha-art img {
+  display: block;
+  width: min(100%, 196px);
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 3px #62402d32);
+}
+.gacha-result[data-rarity="super"] .gacha-art::after {
+  content: "✦";
+  position: absolute;
+  z-index: -1;
+  right: 10%;
+  top: 12%;
+  color: #bf731e;
+  text-shadow: 0 0 9px white;
+  animation: gacha-shine .54s ease-out both;
+}
+@keyframes gacha-shine { from { transform: scale(.35) rotate(-20deg); } to { transform: scale(1) rotate(0); } }
+.gacha-result b { line-height: 1.14; }
+.gacha-result span { line-height: 1.25; }
+@media (prefers-reduced-motion: reduce) {
+  .gacha-box.opening .gacha-crate::before { animation: none; opacity: 0; }
+  .gacha-box.opening .gacha-crate::after { animation: none; opacity: 1; }
+  .gacha-result[data-rarity="super"] .gacha-art::after { animation: none; }
+}
+
+/* 写真に重ねる、常連ごとの帳場メモ */
+.seat .portrait { position: relative; }
+.regular-memo-button {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 1;
+  min-height: 23px;
+  padding: 2px 4px;
+  border: 1px solid #745536;
+  border-radius: 4px;
+  background: #fff3cb;
+  color: #3e2d1c;
+  box-shadow: 0 1px 2px #3627127a;
+  font-size: .63rem;
+  line-height: 1;
+}
+.regular-memo-button:hover:enabled { background: #ffdb7a; }
+#regular-memo {
+  position: fixed;
+  inset: auto 0 max(12px, env(safe-area-inset-bottom));
+  width: min(100% - 20px, 366px);
+  margin: 0 auto;
+  border-top-color: #a56a24;
+  background: #fffbeb;
+  box-shadow: 0 7px 19px #1b201d4d;
+}
+#regular-memo::backdrop { background: #18353533; }
+#regular-memo .dialog-in { padding: 12px 15px; }
+#regular-memo h2 { line-height: 1.2; }
+#regular-memo small { color: #775528; font-weight: 800; }
+#memo-details { margin: 6px 0; }
+#memo-details div {
+  display: grid;
+  grid-template-columns: 5em 1fr;
+  gap: 7px;
+  padding: 3px 1px;
+  border-bottom: 1px dotted #c4aa79;
+}
+#memo-details dt { color: #5d4e3c; font-size: .81rem; }
+#memo-details dd { margin: 0; font-size: .88rem; font-weight: 800; }
+#memo-route { font-weight: 700; }
+#cut-board { -webkit-tap-highlight-color: transparent; }
+/* メモの札は小さく見せたまま、指で押せる範囲だけ広げる（写真の内側へ約40px） */
+.regular-memo-button::after { content: ''; position: absolute; inset: -10px -4px -2px -12px; }

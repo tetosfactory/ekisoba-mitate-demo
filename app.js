@@ -1,9 +1,17 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const shopAudio = new ShopAudio();
+const regularMemo = $('regular-memo');
 const yen = value => value.toLocaleString('ja-JP') + '円';
 const SAVE = 'eki-soba-mitate-stage1-v1';
-const KNEAD_SECONDS = 6;
+// 仕込みは「挽き立て」（石臼で粉を挽く）→「打ち立て」（包丁で切る）の2段。
+// 挽き立ては緑の速さで回すほど早く粉がたまる（上手なら約2.4秒、雑だと約7秒）。
+const MILL_GOOD_RATE = 1 / 2.4;
+const MILL_SLOW_RATE = 1 / 7;
+// 打ち立ては動く印を真ん中で止めて5回切る。印は片道 CUT_SWEEP 秒で往復する。
+const CUTS = 5;
+const CUT_SWEEP = .9;
+const CUT_PERFECT = 8;   // 真ん中から±8%以内でぴったり（巨匠の翌日は±11%）
 const KNEAD_SAMPLE_SECONDS = .15;
 const KNEAD_SMOOTH_SECONDS = .32;
 const URGENT_SECONDS = 8;
@@ -14,6 +22,7 @@ let state, service, currentScreen = 'title', chosenDifficulty = 'normal', saveFa
 let modalAction, resultAction, kneading, previousTime = null, lastPaint = 0;
 let modalKeepsMusic = false;
 let practice = false, practiceFocus = null;
+let memoOrder = null;
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -74,6 +83,7 @@ function save() {
 }
 
 function showScreen(name) {
+  closeRegularMemo();
   currentScreen = name;
   document.body.dataset.screen = name;
   for (const id of SCREENS) $(id).hidden = id !== name;
@@ -208,6 +218,7 @@ $('help').onclick = () => dialog('宵待駅 一番ホーム', '遊び方', [
   '丼を選び、「茹でる」で麺を茹でます。緑の区間で「盛る」を押すとジャスト湯切り。赤の区間で盛ると麺が硬く、捨てて茹で直しになります。だし・具・薬味を合わせ、提供先の席で「へいお待ち！」を押します。',
   '薬味は同じボタンをもう一度押すと普通に戻ります。無銭師が逃げたら、席の「お会計」を5回押しましょう。',
   '海老天とコロッケは揚げてから載せます。揚げている間や、補充・営業中のそば打ちをしている間も、発車時計は進みます。',
+  '常連さんの写真の「メモ」で、いつもの注文を確認できます。読んでいる間も発車時計は進みます。',
   '評判が上がると客足が増えます。名物店になると、たまに特別なお客さんが来ます。',
   '1日の終わりに仕入れガチャを1回引けます。限定品は翌日だけ・数量限定で使え、注文に入っていると高く売れます。2つ目の具に載せられるのは限定の具だけです。',
   '累計売上' + yen(GOAL) + 'でクリア。朝・昼の終了時と閉店時に自動保存します。'
@@ -223,12 +234,13 @@ document.addEventListener('visibilitychange', () => {
   previousTime = null;
   if (document.hidden) {
     releaseDough();
+    closeRegularMemo();
     pause();
   }
   syncAudio();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !$('modal').open && !$('knead-popup').open && !$('work-popup').open &&
+  if (event.key === 'Escape' && !regularMemo.open && !$('modal').open && !$('knead-popup').open && !$('work-popup').open &&
     (currentScreen === 'shop' || currentScreen === 'prep')) {
     event.preventDefault();
     pause();
@@ -241,14 +253,33 @@ const popup = $('knead-popup');
 function resetKneading(workspace) {
   $(workspace).append($('knead-workspace'));
   kneading = {
-    elapsed: 0, good: 0, started: false, done: false, angle: null, rotation: 0, pointer: null,
-    sampleTime: 0, sampleAngle: 0, measuredSpeed: 0, speed: 0
+    stage: 'mill', flour: 0, pause: 0, started: false, done: false, angle: null, rotation: 0, pointer: null,
+    sampleTime: 0, sampleAngle: 0, measuredSpeed: 0, speed: 0, cutTime: 0, cuts: [], sheet: 1
   };
-  $('prep-status').textContent = '触れて回すと開始・' + KNEAD_SECONDS + '秒間';
+  $('mill-stage').hidden = false;
+  $('cut-stage').hidden = true;
+  $('step-mill').className = 'current';
+  $('step-cut').className = '';
+  setText($('knead-hint'), '石臼の取っ手を回して、そば粉を挽こう。');
+  $('prep-status').textContent = '臼に触れて回すと開始';
   $('speed-marker').style.left = '0';
-  $('dough').className = '';
-  $('dough').style.transform = '';
+  $('flour-fill').style.width = '0';
+  $('flour-ring').style.opacity = '0';
+  $('flour-ring').style.transform = 'scale(.8)';
+  $('millstone').style.transform = '';
+  pad.classList.remove('is-grinding');
+  $('cut-noodles').replaceChildren();
+  $('cut-marks').replaceChildren(...Array.from({ length: CUTS }, () => document.createElement('i')));
+  const board = $('cut-board');
+  board.style.setProperty('--sheet', 1);
+  delete board.dataset.cut;
+  delete board.dataset.finish;
+  $('knife').classList.remove('chop', 'rest');
+  $('cut-marker').style.left = '0';
+  $('cut-zone').style.setProperty('--zone', cutPerfect() * 2 + '%');
 }
+
+function cutPerfect() { return state?.todayBonus === 'master' ? 11 : CUT_PERFECT; }
 
 function newPrep() {
   showScreen('prep');
@@ -307,13 +338,28 @@ function releaseDough(event) {
   const id = kneading.pointer;
   kneading.pointer = null;
   kneading.angle = null;
+  pad.classList.remove('is-grinding');
   if (pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
 }
 pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = releaseDough;
 
 function prepStep(elapsed) {
-  if (!kneading?.started || kneading.done || elapsed <= 0) return;
-  const dt = Math.min(elapsed, KNEAD_SECONDS - kneading.elapsed);
+  if (!kneading || elapsed <= 0) return;
+  if (kneading.done) return finishStep(elapsed);
+  if (kneading.stage === 'mill') millStep(elapsed);
+  else if (kneading.stage === 'pause' && (kneading.pause -= elapsed) <= 0) startCutting();
+  else if (kneading.stage === 'cut') cutStep(elapsed);
+}
+
+// 切り終えたあとの余韻。ゲーム内の時間で数えるので、一時停止中は進まず、次の仕込みにも持ち越さない。
+function finishStep(elapsed) {
+  if (kneading.restIn > 0 && (kneading.restIn -= elapsed) <= 0) $('knife').classList.add('rest');
+  if (kneading.closeIn > 0 && (kneading.closeIn -= elapsed) <= 0) closeKneading(kneading.quality);
+}
+
+// 挽き立て：回す速さで粉のたまり方が変わる。
+function millStep(elapsed) {
+  if (!kneading.started) return;
   // Average pointer events over several frames before easing the displayed speed.
   kneading.sampleTime += elapsed;
   if (kneading.sampleTime >= KNEAD_SAMPLE_SECONDS) {
@@ -321,25 +367,92 @@ function prepStep(elapsed) {
     kneading.sampleTime = 0;
     kneading.sampleAngle = 0;
   }
-  kneading.speed += (kneading.measuredSpeed - kneading.speed) * (1 - Math.exp(-dt / KNEAD_SMOOTH_SECONDS));
+  kneading.speed += (kneading.measuredSpeed - kneading.speed) * (1 - Math.exp(-elapsed / KNEAD_SMOOTH_SECONDS));
   const [low, high] = kneadingRange(state);
   const speed = kneading.speed;
   const position = speed < low ? 28 * speed / low :
     speed < high ? 28 + (speed - low) / (high - low) * 40 : 68 + Math.min(31, (speed - high) * 4);
   $('speed-marker').style.left = position + '%';
-  kneading.elapsed += dt;
-  if (speed >= low && speed <= high) kneading.good += dt;
-  $('dough').className = kneading.good > 3 ? 'gloss' : Math.abs(kneading.rotation) > 3 || kneading.good > 1 ? 'smooth' : '';
-  $('dough').style.transform = 'rotate(' + kneading.rotation * .32 + 'rad)';
-  $('prep-status').textContent = 'あと ' + Math.ceil(KNEAD_SECONDS - kneading.elapsed) + '秒 ｜ ' +
+  const good = speed >= low && speed <= high;
+  pad.classList.toggle('is-grinding', kneading.pointer !== null && speed > .6);
+  if (speed > .6) kneading.flour = Math.min(1, kneading.flour + (good ? MILL_GOOD_RATE : MILL_SLOW_RATE) * elapsed);
+  const flour = kneading.flour;
+  $('millstone').style.transform = 'rotate(' + kneading.rotation + 'rad)';
+  $('flour-fill').style.width = flour * 100 + '%';
+  $('flour-ring').style.opacity = String(Math.min(1, flour * 1.4));
+  $('flour-ring').style.transform = 'scale(' + (.8 + flour * .2) + ')';
+  $('prep-status').textContent = 'そば粉 ' + Math.floor(flour * 100) + '% ｜ ' +
     (speed < low ? 'もう少し速く' : speed > high ? '少しゆっくり' : 'いい速さ！');
-  if (kneading.elapsed < KNEAD_SECONDS) return;
-
-  kneading.done = true;
+  if (flour < 1) return;
+  kneading.stage = 'pause';
+  kneading.pause = .9;
   releaseDough();
-  const quality = kneading.good >= 3.7 ? 2 : kneading.good >= 1.4 ? 1 : 0;
+  $('prep-status').textContent = '挽き立て！ 香りのいいそば粉ができた';
+  shopAudio.play('refill');
+}
+
+// 打ち立て：こね上がった生地を、印が真ん中に来た瞬間に切る。
+function startCutting() {
+  kneading.stage = 'cut';
+  kneading.cutTime = 0;
+  $('mill-stage').hidden = true;
+  $('cut-stage').hidden = false;
+  $('step-mill').className = 'done';
+  $('step-cut').className = 'current';
+  setText($('knead-hint'), '印が緑に来たらタップして切ろう！');
+  $('prep-status').textContent = 'あと ' + CUTS + '回';
+}
+
+function cutMarker() {
+  const phase = (kneading.cutTime / CUT_SWEEP) % 2;
+  return (phase < 1 ? phase : 2 - phase) * 100;
+}
+
+function cutStep(elapsed) {
+  kneading.cutTime += elapsed;
+  $('cut-marker').style.left = cutMarker() + '%';
+}
+
+function cut() {
+  if (!kneading || kneading.done || kneading.stage !== 'cut' || modalAction) return;
+  const position = cutMarker();
+  const offset = position - 50;
+  const perfect = Math.abs(offset) <= cutPerfect();
+  kneading.cuts.push(perfect);
+  // 1回で数本ずつ切れる。ずれた分だけ太さがばらつく。
+  const bundle = document.createElement('span');
+  bundle.className = perfect ? 'perfect' : '';
+  const width = Math.max(1.5, 4 + offset / 50 * 6);
+  for (let i = 0; i < 4; i++) {
+    const strand = document.createElement('i');
+    strand.style.width = (perfect ? 4 : width * (.75 + Math.random() * .5)) + 'px';
+    bundle.append(strand);
+  }
+  $('cut-noodles').append(bundle);
+  kneading.sheet = 1 - kneading.cuts.length / CUTS;
+  const board = $('cut-board');
+  board.style.setProperty('--sheet', kneading.sheet);
+  board.dataset.cut = perfect ? 'perfect' : 'miss';
+  const knife = $('knife');
+  knife.classList.remove('chop');
+  void knife.offsetWidth;
+  knife.classList.add('chop');
+  const marks = $('cut-marks').children;
+  marks[kneading.cuts.length - 1].className = perfect ? 'perfect' : 'miss';
+  shopAudio.play(perfect ? 'perfect' : 'place');
+  const left = CUTS - kneading.cuts.length;
+  $('prep-status').textContent = (perfect ? 'ぴったり！' : offset < 0 ? '細すぎた…' : '太すぎた…') + (left ? '　あと ' + left + '回' : '');
+  if (left) return;
+  kneading.done = true;
+  kneading.restIn = .25;
+  const hits = kneading.cuts.filter(Boolean).length;
+  const quality = hits >= 4 ? 2 : hits >= 2 ? 1 : 0;
+  kneading.quality = quality;
+  $('step-cut').className = 'done';
+  board.dataset.finish = quality === 2 ? 'perfect' : 'complete';
+  setText($('knead-hint'), quality === 2 ? '打ち立て完璧！ 太さがそろった。' : quality === 1 ? '打ち立て、まずまず。' : '太さがばらばら…');
   if (popup.open) {
-    closeKneading(quality);
+    kneading.closeIn = .7;
     return;
   }
   beginDay(state, quality);
@@ -348,9 +461,16 @@ function prepStep(elapsed) {
   $('open-shop').hidden = false;
   if (practice) $('retry-practice-prep').hidden = false;
 }
+$('cut-stage').onpointerdown = event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  cut();
+};
 
 function closeKneading(quality) {
   if (!popup.open) return;
+  // 切り終えたあとの余韻で「やめる」を押しても、仕込んだ分は無駄にしない。
+  if (quality === undefined && kneading?.done) quality = kneading.quality;
   releaseDough();
   service.finishKneading(quality);
   popup.close();
@@ -411,13 +531,18 @@ for (let index = 0; index < 3; index++) {
     <div class="customer" hidden>
       <div class="order"><b></b><div class="recipe-tags"></div><small class="escape-time" hidden></small></div>
       <div class="guest-summary">
-        <div class="portrait" aria-hidden="true"></div>
+        <div class="portrait"></div>
         <div class="guest-details"><b class="seat-name"></b><div class="route-tag"><span></span><i>・</i><span></span></div></div>
       </div>
       <p class="seat-quote"><span class="special-tag" hidden></span><span class="quote-text"></span></p>
     </div>`;
   seat.querySelector('.vacant').textContent = (index + 1) + '番席　空席';
   const customer = seat.querySelector('.customer');
+  const portrait = seat.querySelector('.portrait');
+  const memo = button('メモ', () => openRegularMemo(index), { className: 'regular-memo-button' });
+  memo.hidden = true;
+  memo.setAttribute('aria-haspopup', 'dialog');
+  portrait.append(memo);
   const action = button('へいお待ち！', withShopRefresh(() => {
     if (service.seats[index]?.escaping) service.catchGuest(index);
     else service.serve(index);
@@ -435,7 +560,7 @@ for (let index = 0; index < 3; index++) {
     vacant: seat.firstElementChild,
     order: seat.querySelector('.order b'), recipe: seat.querySelector('.recipe-tags'),
     escapeTime: seat.querySelector('.escape-time'), recipeKey: '',
-    portrait: seat.querySelector('.portrait'), name: seat.querySelector('.seat-name'),
+    portrait, memo, name: seat.querySelector('.seat-name'),
     line: seat.querySelector('.route-tag span:first-child'), destination: seat.querySelector('.route-tag span:last-child'),
     quote: seat.querySelector('.quote-text'), specialTag: seat.querySelector('.special-tag') });
 
@@ -545,6 +670,30 @@ function recipeBadge(kind, label) {
   return badge;
 }
 
+function closeRegularMemo() {
+  memoOrder = null;
+  if (regularMemo.open) regularMemo.close();
+}
+regularMemo.onclose = () => {
+  if (!regularMemo.open) memoOrder = null;
+};
+
+function openRegularMemo(seat) {
+  const order = service?.seats[seat];
+  if (!service?.handsFree || !order?.usual || order.leaving || order.escaping || regularMemo.open) return;
+  memoOrder = order;
+  const route = ROUTES[order.route];
+  setText($('memo-title'), GUESTS[order.person].name + 'の注文');
+  setText($('memo-dish'), MENU[order.menu].name + 'そば');
+  setText($('memo-noodle'), noodleName(order.noodle).replace(/そば$/, '') + 'そば');
+  setText($('memo-dashi'), dashiName(order.dashi) + 'だし');
+  setText($('memo-topping'), MENU[order.menu].topping || '具なし');
+  setText($('memo-spices'), 'ネギ' + LEVEL[order.negi] + '・唐辛子' + LEVEL[order.chili]);
+  setText($('memo-route'), route.line + '・' + route.destination + '行き');
+  // このメモは時計を止めるイベントダイアログと独立して開く。
+  regularMemo.showModal();
+}
+
 function drawRecipe(view, order) {
   view.recipe.hidden = order.escaping;
   view.escapeTime.hidden = !order.escaping;
@@ -601,6 +750,9 @@ function drawSeats() {
     }
     view.seat.dataset.route = order.route;
     showFace(view.portrait, order.person);
+    view.memo.hidden = !order.usual || Boolean(order.leaving) || order.escaping;
+    view.memo.disabled = !service.handsFree;
+    if (!view.memo.hidden) view.memo.setAttribute('aria-label', guest.name + 'の帳場メモ');
     setText(view.name, guest.name);
     setText(view.order, order.escaping ? '食い逃げ中！' : order.dishName || MENU[order.menu].name + 'そば');
     drawRecipe(view, order);
@@ -928,8 +1080,19 @@ function openGacha() {
   if (pulled) showGachaResult();
 }
 
+function prepareGachaIllustration(itemKey) {
+  const image = $('gacha-ingredient');
+  const source = 'assets/gacha/' + itemKey + '.webp';
+  if (image.getAttribute('src') === source) return;
+  // 絵が読めないときは枠ごと隠し、品名と説明だけを出す。
+  image.parentElement.hidden = false;
+  image.onerror = () => { image.parentElement.hidden = true; };
+  image.src = source;
+}
+
 function showGachaResult() {
   const item = LIMITED_ITEMS[state.gachaPull];
+  prepareGachaIllustration(state.gachaPull);
   $('gacha-result').dataset.rarity = item.rarity;
   $('gacha-rarity').textContent = GACHA.rarityNames[item.rarity];
   $('gacha-name').textContent = item.name;
@@ -943,6 +1106,7 @@ $('gacha-box').onclick = () => {
   $('gacha-box').disabled = true;
   $('gacha-box').classList.add('opening');
   state.gachaPull = drawGacha(state.seed);
+  prepareGachaIllustration(state.gachaPull);
   save();
   shopAudio.play(LIMITED_ITEMS[state.gachaPull].rarity === 'normal' ? 'refill' : 'clear');
   setTimeout(() => {
@@ -1040,6 +1204,7 @@ function refreshShop() {
   for (const cue of new Set(service.audioCues.splice(0))) shopAudio.play(cue);
   for (const toast of service.toasts.splice(0)) showToast(toast);
   const card = service.card;
+  if (memoOrder && (card || memoOrder.leaving || !service.seats.includes(memoOrder))) closeRegularMemo();
   if (state.phase === 'clear' && !card && !service.seats.some(order => order?.leaving)) {
     save();
     dailyReport();
