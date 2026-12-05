@@ -423,9 +423,16 @@ for (let index = 0; index < 3; index++) {
     else service.serve(index);
   }), { className: 'seat-action' });
   const sellout = button('売り切れを伝える', withShopRefresh(() => service.offerPlain(index)), { className: 'sellout' });
-  customer.append(action, sellout);
+  // 提供・退店の結果。お客さんが席を立つまで、ボタンの場所に上下2段で出す。
+  const result = document.createElement('div');
+  result.className = 'seat-result';
+  result.hidden = true;
+  result.setAttribute('role', 'status');
+  result.innerHTML = '<small></small><b></b>';
+  customer.append(action, sellout, result);
   $('seats').append(seat);
-  seats.push({ seat, customer, action, sellout, vacant: seat.firstElementChild,
+  seats.push({ seat, customer, action, sellout, result, resultTop: result.firstElementChild, resultMain: result.lastElementChild,
+    vacant: seat.firstElementChild,
     order: seat.querySelector('.order b'), recipe: seat.querySelector('.recipe-tags'),
     escapeTime: seat.querySelector('.escape-time'), recipeKey: '',
     portrait: seat.querySelector('.portrait'), name: seat.querySelector('.seat-name'),
@@ -576,7 +583,14 @@ function drawSeats() {
     const guest = GUESTS[order.person];
     const urgent = order.deadline - service.time <= URGENT_SECONDS;
     view.seat.classList.toggle('escaping', order.escaping);
-    view.seat.classList.toggle('urgent', !order.escaping && urgent);
+    view.seat.classList.toggle('urgent', !order.escaping && !order.leaving && urgent);
+    view.seat.classList.toggle('leaving', Boolean(order.leaving));
+    view.result.hidden = !order.leaving;
+    if (order.leaving) {
+      view.result.dataset.kind = order.result.kind;
+      setText(view.resultTop, order.result.top || '');
+      setText(view.resultMain, order.result.main);
+    }
     view.seat.dataset.route = order.route;
     showFace(view.portrait, order.person);
     setText(view.name, guest.name);
@@ -588,8 +602,9 @@ function drawSeats() {
     setText(view.quote, '「' + (order.escaping ? 'ごちそうさん！' :
       order.quote || (order.usual ? 'いつもの、お願い！' : guest.hello)) + '」');
     setText(view.action, order.escaping ? 'お会計！ ' + order.clicks + '/5' : 'へいお待ち！');
+    view.action.hidden = Boolean(order.leaving);
     view.action.disabled = !service.handsFree || (!order.escaping && !(service.bowl.noodle && service.bowl.dashi));
-    view.sellout.hidden = order.escaping || !service.soldOut(order);
+    view.sellout.hidden = order.escaping || order.leaving || !service.soldOut(order);
     view.sellout.disabled = !service.handsFree;
   });
 }
@@ -747,6 +762,11 @@ function drawPracticeGuide() {
     card.classList.toggle('practice-route', order?.route === index);
   }
   seats[0].seat.classList.toggle('practice-seat', Boolean(order));
+  if (order?.leaving) {
+    setText($('practice-step'), order.result.kind === 'good' ? '正しく提供できました！' : 'うまくいきませんでした。もう一度やってみましょう。');
+    setPracticeFocus(null);
+    return;
+  }
   if (!order) {
     setPracticeFocus(null);
     return;
@@ -958,10 +978,22 @@ function boundary() {
       ['累計売上', yen(state.total + state.sales)]], next + 'の営業を始める →', startShift);
 }
 
-// 結果の吹き出し。同じ席（または中央）の古い吹き出しは置き換える。
-function showToast({ text, sub = '', seat, kind = 'info' }) {
-  const place = seat === undefined ? 'center' : String(seat);
-  $('seats').querySelector('.toast[data-place="' + place + '"]')?.remove();
+// 調理の知らせの吹き出し。at があれば、そのボタンのすぐ上に出す（同じ場所の古い吹き出しは置き換える）。
+function toastAnchor(at) {
+  if (!at) return null;
+  const [kind, key] = at.split(':');
+  const pot = pots[key] || (limitedPot.key === key ? limitedPot : null);
+  if (kind === 'drain') return pot?.drain;
+  if (kind === 'boil') return pot?.boil;
+  if (kind === 'bowl') return bowls[key]?.discard;
+  if (kind === 'seat') return seats[key]?.action;
+  return $(kind);
+}
+
+function showToast({ text, sub = '', at, kind = 'info' }) {
+  const anchor = toastAnchor(at);
+  const place = anchor ? at : 'center';
+  document.querySelector('.toast[data-place="' + place + '"]')?.remove();
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.dataset.place = place;
@@ -975,7 +1007,20 @@ function showToast({ text, sub = '', seat, kind = 'info' }) {
     detail.textContent = sub;
     toast.append(detail);
   }
-  $('seats').append(toast);
+  if (anchor && anchor.offsetParent) {
+    // ボタンの真上（はみ出すときは画面の内側）に、ページの座標で置く。
+    toast.classList.add('anchored');
+    document.body.append(toast);
+    const box = anchor.getBoundingClientRect();
+    const half = toast.offsetWidth / 2;
+    const center = Math.min(Math.max(box.left + box.width / 2, half + 4), document.documentElement.clientWidth - half - 4);
+    toast.style.left = center + window.scrollX + 'px';
+    toast.style.top = box.top + window.scrollY - toast.offsetHeight - 10 + 'px';
+    const arrow = box.left + box.width / 2 - center;
+    toast.style.setProperty('--arrow', arrow + 'px');
+  } else {
+    $('seats').append(toast);
+  }
   setTimeout(() => toast.remove(), 1700);
 }
 
@@ -984,7 +1029,7 @@ function refreshShop() {
   for (const cue of new Set(service.audioCues.splice(0))) shopAudio.play(cue);
   for (const toast of service.toasts.splice(0)) showToast(toast);
   const card = service.card;
-  if (state.phase === 'clear' && !card) {
+  if (state.phase === 'clear' && !card && !service.seats.some(Boolean)) {
     save();
     dailyReport();
     return;

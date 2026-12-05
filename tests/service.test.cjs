@@ -8,8 +8,8 @@ const context = vm.createContext({});
 for (const name of ['kitchen.js', 'service.js', 'gacha.js', 'tutorial.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', name), 'utf8'), context);
 }
-const { drawGacha, GACHA, LIMITED_ITEMS, Service, PracticeService, beginDay, freshDay, nextDay, kneadingRange, reputationRank, GOAL, GUESTS, ROUTES, DIFFICULTIES, QUALITY } =
-  vm.runInContext('({drawGacha,GACHA,LIMITED_ITEMS,Service,PracticeService,beginDay,freshDay,nextDay,kneadingRange,reputationRank,GOAL,GUESTS,ROUTES,DIFFICULTIES,QUALITY})', context);
+const { LEAVE_SECONDS, drawGacha, GACHA, LIMITED_ITEMS, Service, PracticeService, beginDay, freshDay, nextDay, kneadingRange, reputationRank, GOAL, GUESTS, ROUTES, DIFFICULTIES, QUALITY } =
+  vm.runInContext('({LEAVE_SECONDS,drawGacha,GACHA,LIMITED_ITEMS,Service,PracticeService,beginDay,freshDay,nextDay,kneadingRange,reputationRank,GOAL,GUESTS,ROUTES,DIFFICULTIES,QUALITY})', context);
 
 function open({ quality = 1, day = 1, difficulty = 'normal', limited = null } = {}) {
   const state = freshDay(day, 0, difficulty);
@@ -65,9 +65,10 @@ test('three route dials use each difficulty multiplier and all guests on a train
     assert.equal(a.deadline, departure);
     assert.equal(a.deadline, b.deadline);
     service.tick(departure - 2);
-    assert.equal(service.seats[0], null);
-    assert.equal(service.seats[1], null);
-    assert.ok(service.seats[2]);
+    // 乗り遅れた2人は結果を席に出してから立つ。
+    assert.ok(service.seats[0].leaving && service.seats[1].leaving);
+    assert.deepEqual([service.seats[0].result.top, service.seats[0].result.main], [ROUTES[2].destination + '行きが発車', '乗り遅れ']);
+    assert.ok(service.seats[2] && !service.seats[2].leaving);
     assert.equal(service.s.missed, 2);
     assert.equal(service.departures[2].end, departure);
     service.tick(1.5);
@@ -89,6 +90,11 @@ test('separate bowls preserve their contents; the chosen bowl is served to the c
   cook(service, target);
   service.serve(2);
   assert.equal(service.s.served, 1);
+  // 提供したお客さんは「ごちそうさま／＋円」を出したまま少し残り、そのあと席を立つ。
+  assert.deepEqual([service.seats[2].result.top, service.seats[2].result.main], ['ごちそうさま', '＋400円']);
+  service.serve(2);
+  assert.equal(service.s.served, 1);
+  service.tick(LEAVE_SECONDS);
   assert.equal(service.seats[2], null);
   assert.ok(service.seats[0]);
   assert.equal(service.bowls[0].dashi, 'kombu');
@@ -106,7 +112,7 @@ test('sold-out guests can stay, change their orders or leave while stock can be 
   service.offerPlain(0);
   assert.equal(flexible.menu, 'plain');
   service.offerPlain(1);
-  assert.equal(service.seats[1], null);
+  assert.equal(service.seats[1].result.top, '売り切れ');
   service.boil('juwari');
   service.startRefill('tempura');
   service.ingredient('dashi', 'kombu');
@@ -127,13 +133,15 @@ test('a live kneading session advances clocks, can finish after a departure, and
   assert.equal(service.startKneading(), false);
   service.tick(6);
   assert.equal(service.time, 22);
-  assert.equal(service.seats[0], null);
+  assert.equal(service.seats[0].result.main, '乗り遅れ');
   assert.equal(service.pots.nihachi.progress, 100);
   assert.equal(service.finished, false);
   service.finishKneading(2);
   service.finishKneading(2);
   assert.equal(service.s.stock.noodle, stock + 8);
   assert.equal(service.s.quality, 1);
+  assert.equal(service.finished, false);
+  service.tick(LEAVE_SECONDS);
   assert.equal(service.finished, true);
   assert.equal(service.startKneading(), true);
   service.finishKneading();
@@ -211,6 +219,9 @@ test('both perfect bowls get a character-specific cut-in, including the last sal
       ['satisfied', GUESTS[person].face, '「' + quote + '」']);
     assert.equal(service.finished, false);
     service.dismissCard();
+    assert.equal(service.seats[0].result.top, 'ジャスト湯切り！');
+    assert.equal(service.finished, false);
+    service.tick(LEAVE_SECONDS);
     assert.equal(service.finished, true);
   }
 });
@@ -407,6 +418,7 @@ test('the tutorial uses matching train timers and ends after three deliveries vi
         for (let tap = 0; tap < 5; tap++) service.catchGuest(0);
         assert.equal(practice.served, 3);
       }
+      service.tick(LEAVE_SECONDS);
     }
     assert.equal(service.finished, true);
   }
@@ -419,6 +431,8 @@ test('a missed train retries the tutorial order with a fresh deadline and no pro
   const first = service.seats[0];
   service.dismissCard();
   service.tick(first.deadline);
+  assert.ok(service.seats[0].leaving);
+  service.tick(LEAVE_SECONDS);
   assert.equal(practice.served, 0);
   assert.equal(service.seats[0].person, first.person);
   assert.ok(service.seats[0].deadline > service.time);
@@ -440,7 +454,7 @@ test('representative normal play reaches the target in 3–5 days', () => {
           if (service.kneading && service.time - prepStarted >= 6) service.finishKneading(1);
           if (service.card && !service.kneading) service.dismissCard();
           if (!service.handsFree || steps % 8) continue;
-          const active = service.seats.filter(Boolean).sort((a, b) => a.deadline - b.deadline);
+          const active = service.seats.filter(order => order && !order.leaving).sort((a, b) => a.deadline - b.deadline);
           const escaping = active.find(order => order.escaping);
           if (escaping) {
             service.catchGuest(escaping.seat);
