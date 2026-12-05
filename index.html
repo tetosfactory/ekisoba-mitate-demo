@@ -10,6 +10,7 @@
   <script defer src="bowl-art.js"></script>
   <script defer src="audio.js"></script>
   <script defer src="service.js"></script>
+  <script defer src="tutorial.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -35,7 +36,11 @@
   </section>
 
   <section id="prep" class="sheet preparation" hidden>
-    <header><small id="prep-day"></small><h2>朝の仕込み</h2></header>
+    <header class="prep-heading">
+      <div><small id="prep-day"></small><h2 id="prep-title">朝の仕込み</h2></div>
+      <button id="skip-practice-prep" hidden>練習をスキップ</button>
+    </header>
+    <p id="practice-knead-help" class="practice-instructions" hidden>指を置いたまま点線に沿って円を描きます。青なら少し速く、赤なら少しゆっくり。緑の速さで回し続けましょう。</p>
     <p id="prep-bonus" hidden></p>
     <div id="morning-workspace">
       <div id="knead-workspace">
@@ -49,6 +54,9 @@
       </div>
     </div>
     <button class="primary" id="open-shop" hidden>朝の暖簾をかける →</button>
+    <div id="practice-prep-actions" class="practice-prep-actions" hidden>
+      <button id="retry-practice-prep" hidden>もう一度回す</button>
+    </div>
   </section>
 
   <section id="shop" hidden>
@@ -57,13 +65,17 @@
         <small id="day-label"></small>
         <div class="shift-title-row"><span id="shop-rank" class="shop-rank"></span><h2 id="shift-title"></h2></div>
       </div>
-      <div class="account"><small>累計売上 / <span id="goal"></span></small><b id="cash"></b></div>
+      <div class="account"><small id="sales-label">累計売上 / <span id="goal"></span></small><small id="practice-score-label" hidden>提供できた人数</small><b id="cash"></b></div>
       <button id="pause" class="icon-button" aria-label="一時停止">Ⅱ</button>
     </header>
     <section class="departures" aria-label="発車案内">
       <h3>発車案内</h3><div id="route-board" class="route-board"></div>
     </section>
     <p id="message" class="message" role="status"></p>
+    <div id="practice-guide" class="practice-guide" hidden>
+      <p id="practice-step" role="status"></p>
+      <button id="skip-practice-shop">練習をスキップ</button>
+    </div>
     <section id="seats" class="seats" aria-label="カウンターの3席"></section>
 
     <section class="kitchen" aria-label="調理場">
@@ -100,6 +112,7 @@
 <dialog id="modal" aria-labelledby="modal-title">
   <div class="dialog-in"><div id="event-face" class="portrait" hidden></div><small id="modal-label"></small>
     <h2 id="modal-title"></h2><div id="modal-copy"></div><button id="dismiss" class="primary">戻る</button>
+    <button id="skip-practice-briefing" hidden>練習をスキップ</button>
   </div>
 </dialog>
 <dialog id="knead-popup" aria-labelledby="popup-title">

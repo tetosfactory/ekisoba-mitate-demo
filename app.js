@@ -13,6 +13,7 @@ const seats = [], bowls = [], routeBoards = [], pots = {}, ingredients = [], ref
 let state, service, currentScreen = 'title', chosenDifficulty = 'normal', saveFailed = false;
 let modalAction, resultAction, kneading, previousTime = null, lastPaint = 0;
 let modalKeepsMusic = false;
+let practice = false, practiceFocus = null;
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -160,7 +161,7 @@ function title() {
 }
 
 function dialog(label, title, paragraphs, actionLabel, options = {}) {
-  const { face = null, onClose, variant = '', keepMusic = false } = options;
+  const { face = null, person, onClose, variant = '', keepMusic = false, practiceBriefing = false } = options;
   const modal = $('modal');
   if (modal.open) return;
   modalAction = onClose || (() => {});
@@ -173,9 +174,17 @@ function dialog(label, title, paragraphs, actionLabel, options = {}) {
     paragraph.textContent = text;
     return paragraph;
   }));
-  $('event-face').hidden = face === null;
-  if (face !== null) atlasFace($('event-face'), face);
+  const portrait = $('event-face');
+  portrait.hidden = face === null && !person;
+  if (person) showFace(portrait, person);
+  else {
+    delete portrait.dataset.person;
+    portrait.classList.remove('original', 'special-portrait');
+    portrait.style.backgroundImage = '';
+    if (face !== null) atlasFace(portrait, face);
+  }
   $('dismiss').textContent = actionLabel;
+  $('skip-practice-briefing').hidden = !practiceBriefing;
   modal.showModal();
   previousTime = null;
   syncAudio();
@@ -241,10 +250,17 @@ function newPrep() {
   showScreen('prep');
   service = null;
   resetKneading('morning-workspace');
+  pad.classList.toggle('practice-knead', practice);
+  $('prep-title').textContent = practice ? '仕込みの練習' : '朝の仕込み';
+  $('practice-knead-help').hidden = !practice;
+  $('skip-practice-prep').hidden = !practice;
+  $('practice-prep-actions').hidden = !practice;
+  $('retry-practice-prep').hidden = true;
   $('prep-day').textContent = state.day + '日目 ｜ ' + DIFFICULTIES[state.difficulty].name;
   const bonus = SPECIAL_EVENTS[state.todayBonus];
   $('prep-bonus').hidden = !bonus;
   if (bonus) $('prep-bonus').textContent = bonus.effect.replace(/^明日/, '今日');
+  $('open-shop').textContent = practice ? '注文の練習へ →' : '朝の暖簾をかける →';
   $('open-shop').hidden = true;
 }
 
@@ -258,6 +274,7 @@ function pointAngle(event) {
 pad.onpointerdown = event => {
   if (!kneading || kneading.done || kneading.pointer !== null || modalAction || event.button !== 0) return;
   kneading.started = true;
+  pad.classList.remove('practice-knead');
   kneading.pointer = event.pointerId;
   kneading.angle = pointAngle(event);
   pad.setPointerCapture(event.pointerId);
@@ -318,6 +335,7 @@ function prepStep(elapsed) {
   const result = QUALITY[quality];
   $('prep-status').textContent = result.name + '！ そば ' + result.noodle + '食 ／ 茹で ' + result.boil + '秒';
   $('open-shop').hidden = false;
+  if (practice) $('retry-practice-prep').hidden = false;
 }
 
 function closeKneading(quality) {
@@ -588,12 +606,91 @@ function drawRefill() {
 }
 
 function startShift() {
-  service = new Service(state);
+  service = practice ? new PracticeService(state) : new Service(state);
   showScreen('shop');
   service.tick(0);
   refreshShop();
 }
 $('open-shop').onclick = startShift;
+$('retry-practice-prep').onclick = newPrep;
+for (const id of ['skip-practice-prep', 'skip-practice-shop', 'skip-practice-briefing']) {
+  $(id).onclick = startRealMorning;
+}
+
+function setPracticeFocus(control) {
+  if (practiceFocus === control) return;
+  practiceFocus?.classList.remove('practice-focus');
+  practiceFocus = control;
+  practiceFocus?.classList.add('practice-focus');
+}
+
+function nextPracticeStep(order) {
+  if (order.escaping) return ['食い逃げ中！ 席の「お会計！」を5回連打。', seats[order.seat].action];
+  const bowl = service.bowl;
+  const pot = service.pots[order.noodle];
+  const controls = pots[order.noodle];
+  const ingredient = (group, key) => ingredients.find(item => item.group === group && item.key === key).control;
+  if ((bowl.dashi && bowl.dashi !== order.dashi) || (bowl.noodle && bowl.noodle !== order.noodle) ||
+      bowl.toppings.some(topping => topping !== order.menu)) {
+    return ['注文と違う材料が入りました。「破棄」で作り直せます。', bowls[service.selected].discard];
+  }
+  if (!bowl.noodle && pot.state === 'idle') {
+    if (!state.stock.noodle) return ['そばがなくなりました。「仕込む」で補充しましょう。', $('knead')];
+    return [NOODLES[order.noodle] + 'そばの「茹でる」を押します。', controls.boil];
+  }
+  if (!bowl.dashi) return [DASHI[order.dashi] + 'だしを、選んだ丼に入れます。', ingredient('dashi', order.dashi)];
+  if (!bowl.noodle) {
+    if (pot.progress < 70) return ['釜の目盛りが緑になるまで待ちます。', controls.pot];
+    return ['「盛る」を押して麺を丼へ。緑の間ならジャスト湯切り。', controls.drain];
+  }
+  if (order.menu !== 'plain' && !bowl.toppings.length) {
+    const topping = MENU[order.menu].topping;
+    if (!state.stock[order.menu]) return [topping + 'を補充しましょう。', refillButtons.find(control => control.dataset.item === order.menu)];
+    return [topping + 'を丼に載せます。', ingredient('topping', order.menu)];
+  }
+  for (const [group, expected, name] of [
+    ['negiLevel', order.negi, 'ネギ'], ['togarashiLevel', order.chili, '唐辛子']
+  ]) {
+    if (bowl[group] === expected) continue;
+    const key = expected === 'normal' ? bowl[group] : expected;
+    const text = expected === 'normal' ? name + 'の押してあるボタンをもう一度押して、普通に戻します。' :
+      name + LEVEL[expected] + 'にします。';
+    const control = bowls[service.selected].spices.find(item => item.group === group && item.key === key).spice;
+    return [text, control];
+  }
+  const route = ROUTES[order.route];
+  return [route.destination + '行きが発車する前に、席の「へいお待ち！」を押します。', seats[order.seat].action];
+}
+
+function drawPracticeGuide() {
+  const order = practice ? service.seats[0] : null;
+  $('message').hidden = practice;
+  $('practice-guide').hidden = !practice;
+  for (const [index, { card }] of routeBoards[0].entries()) {
+    card.classList.toggle('practice-route', order?.route === index);
+  }
+  seats[0].seat.classList.toggle('practice-seat', Boolean(order));
+  if (!order) {
+    setPracticeFocus(null);
+    return;
+  }
+  const [text, control] = nextPracticeStep(order);
+  setText($('practice-step'), text);
+  setPracticeFocus(control);
+}
+
+function startRealMorning() {
+  if (!practice) return;
+  if ($('modal').open) {
+    modalAction = null;
+    modalKeepsMusic = false;
+    $('modal').close();
+  }
+  setPracticeFocus(null);
+  practice = false;
+  state = freshDay(1, 0, state.difficulty);
+  newPrep();
+}
 
 // Measure the complete counter, including temporary buttons, before giving its free height to the portraits.
 const shopLayout = $('shop');
@@ -667,7 +764,13 @@ function report(label, heading, copy, rows, actionLabel, action) {
     return row;
   }));
   $('next').textContent = actionLabel;
+  $('save-note').hidden = practice;
   $('save-note').textContent = saveFailed ? 'このブラウザでは自動保存できませんでした。' : 'ここまで自動保存しました。';
+}
+
+function finishPractice() {
+  report('はじめての練習', '練習完了！', '3人のお客さんに提供できました。ここからは本番の1日目。朝の仕込みからスタートです。',
+    [], '本番の朝の仕込みへ →', startRealMorning);
 }
 
 function showRank(element, reputation) {
@@ -745,38 +848,48 @@ function refreshShop() {
     dailyReport();
     return;
   }
-  setText($('day-label'), state.day + '日目 ｜ ' + SHIFTS[state.shift].name + ' ｜ ' + DIFFICULTIES[state.difficulty].name);
+  setText($('day-label'), practice ? '練習 ' + Math.min(state.served + 1, PRACTICE_ORDERS.length) + ' / ' + PRACTICE_ORDERS.length + '人目' :
+    state.day + '日目 ｜ ' + SHIFTS[state.shift].name + ' ｜ ' + DIFFICULTIES[state.difficulty].name);
+  $('shop-rank').hidden = practice;
   showRank($('shop-rank'), state.rep);
-  setText($('shift-title'), SHIFTS[state.shift].title);
-  setText($('cash'), yen(state.total + state.sales));
+  setText($('shift-title'), practice ? '注文と発車の練習' : SHIFTS[state.shift].title);
+  $('sales-label').hidden = practice;
+  $('practice-score-label').hidden = !practice;
+  setText($('cash'), practice ? state.served + ' / ' + PRACTICE_ORDERS.length : yen(state.total + state.sales));
   setText($('message'), service.line);
   drawRoutes();
   drawSeats();
   drawKitchen();
+  drawPracticeGuide();
   drawRefill();
   if (card && !service.kneading && !modalAction) {
     if (state.phase === 'clear') save();
-    const actionLabel = state.phase === 'clear' ? '営業結果へ →' : '営業に戻る →';
-    dialog(card.kicker, card.title, [card.copy], actionLabel, {
-      face: card.face, variant: card.variant, keepMusic: true,
+    const actionLabel = card.practiceBriefing ? '調理する →' : state.phase === 'clear' ? '営業結果へ →' : '営業に戻る →';
+    dialog(card.kicker, card.title, card.paragraphs || [card.copy], actionLabel, {
+      face: card.face, person: card.person, variant: card.variant, keepMusic: true, practiceBriefing: card.practiceBriefing,
       onClose: () => {
         service.dismissCard();
         refreshShop();
       }
     });
     if (card.sound) shopAudio.play(card.sound);
-  } else if (service.finished) boundary();
+  } else if (service.finished) {
+    if (practice) finishPractice();
+    else boundary();
+  }
 }
 
 $('next').onclick = () => resultAction?.();
 $('start').onclick = () => {
   shopAudio.unlock();
   enterFullscreen();
+  practice = true;
   state = freshDay(1, 0, chosenDifficulty);
   newPrep();
 };
 $('resume').onclick = () => {
   shopAudio.unlock();
+  practice = false;
   state = load();
   if (!state) return title();
   if (state.phase !== 'clear') enterFullscreen();
