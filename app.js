@@ -1,0 +1,776 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const shopAudio = new ShopAudio();
+const yen = value => value.toLocaleString('ja-JP') + '円';
+const SAVE = 'eki-soba-mitate-stage1-v1';
+const KNEAD_SECONDS = 6;
+const URGENT_SECONDS = 8;
+const STOCK_NAMES = Object.fromEntries(Object.entries(REFILLS).map(([key]) => [key, MENU[key].topping]));
+const SCREENS = ['title', 'prep', 'shop', 'result', 'special-result'];
+const seats = [], bowls = [], routeBoards = [], pots = {}, ingredients = [], refillButtons = [];
+let state, service, currentScreen = 'title', chosenDifficulty = 'normal', saveFailed = false;
+let modalAction, resultAction, kneading, previousTime = null, lastPaint = 0;
+let modalKeepsMusic = false;
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function button(label, action, options = {}) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = options.className || '';
+  element.textContent = label;
+  element.onclick = action;
+  if (options.label) element.setAttribute('aria-label', options.label);
+  return element;
+}
+
+function withShopRefresh(action) {
+  return () => {
+    action();
+    refreshShop();
+  };
+}
+
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE));
+    if (!data || data.version !== 1 || !['shift', 'summary', 'clear', 'prep', 'special-result'].includes(data.phase) ||
+      !Number.isInteger(data.day) || data.day < 1 || !SHIFTS[data.shift] || !Number.isInteger(data.shift) ||
+      !QUALITY[data.quality] || !Number.isInteger(data.quality) ||
+      !['total', 'sales', 'served', 'missed', 'rep', 'seed'].every(key => Number.isSafeInteger(data[key]))) return null;
+    const stockKeys = ['noodle', ...Object.keys(REFILLS)];
+    if (data.phase !== 'prep' && !stockKeys.every(key => Number.isSafeInteger(data.stock?.[key]) && data.stock[key] >= 0)) return null;
+    if (data.pots && !Object.entries(data.pots).every(([key, pot]) =>
+      Object.hasOwn(NOODLES, key) && pot && ['idle', 'ready', 'boiling'].includes(pot.state) &&
+      Number.isFinite(pot.progress) && pot.progress >= 0 && pot.progress <= 100)) return null;
+    data.difficulty = difficultyKey(data.difficulty);
+    data.rep = Math.min(100, Math.max(0, data.rep));
+    for (const key of ['specialVisit', 'specialResult', 'todayBonus']) {
+      data[key] = Object.hasOwn(SPECIAL_EVENTS, data[key]) ? data[key] : null;
+    }
+    data.rakugoRegular = data.rakugoRegular === true;
+    if (data.phase === 'special-result' && !data.specialResult) data.phase = 'summary';
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(SAVE, JSON.stringify(state));
+    saveFailed = false;
+  } catch {
+    saveFailed = true;
+  }
+}
+
+function showScreen(name) {
+  currentScreen = name;
+  document.body.dataset.screen = name;
+  for (const id of SCREENS) $(id).hidden = id !== name;
+  window.scrollTo(0, 0);
+  previousTime = null;
+  syncAudio();
+  if (name === 'shop') schedulePortraitFit();
+}
+
+function syncAudio() {
+  shopAudio.setActive(!document.hidden && (!modalAction || modalKeepsMusic) &&
+    (currentScreen === 'prep' || currentScreen === 'shop'));
+}
+
+function drawAudioToggle() {
+  $('audio-toggle').setAttribute('aria-pressed', String(shopAudio.enabled));
+  $('audio-toggle').textContent = shopAudio.enabled ? '♪ 音あり' : '♪ 音なし';
+}
+
+$('audio-toggle').onclick = () => {
+  shopAudio.toggle();
+  drawAudioToggle();
+};
+
+function atlasFace(element, index) {
+  element.style.setProperty('--fx', index % 4 * 100 / 3 + '%');
+  element.style.setProperty('--fy', Math.floor(index / 4) * 100 / 3 + '%');
+}
+
+function showFace(element, person) {
+  if (element.dataset.person === person) return;
+  const guest = GUESTS[person];
+  element.dataset.person = person;
+  element.classList.toggle('original', Boolean(guest.image));
+  element.classList.toggle('special-portrait', guest.specialFace !== undefined);
+  element.style.backgroundImage = guest.image ? 'url("assets/customers/' + guest.image + '.png")' : '';
+  if (guest.specialFace !== undefined) {
+    element.style.setProperty('--fx', guest.specialFace % 3 * 50 + '%');
+    element.style.setProperty('--fy', Math.floor(guest.specialFace / 3) * 100 + '%');
+  } else if (!guest.image) atlasFace(element, guest.face);
+}
+
+const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, item]) => {
+  const element = button(item.name, () => {
+    chosenDifficulty = key;
+    drawDifficulty();
+  });
+  const hint = document.createElement('small');
+  hint.textContent = { easy: '時間たっぷり', normal: 'ほどよい速さ', hard: '発車は早め' }[key];
+  element.append(hint);
+  $('difficulty-options').append(element);
+  return { key, element };
+});
+
+function drawDifficulty() {
+  for (const { key, element } of difficultyButtons) {
+    element.setAttribute('aria-pressed', String(key === chosenDifficulty));
+  }
+}
+
+function title() {
+  showScreen('title');
+  const saved = load();
+  if (saved) chosenDifficulty = saved.difficulty;
+  drawDifficulty();
+  $('resume').hidden = $('save-info').hidden = !saved;
+  if (!saved) return;
+  const location = {
+    clear: 'ステージ1 クリア', summary: '営業の締め', prep: '朝の仕込み',
+    'special-result': '閉店後のお知らせ', shift: SHIFTS[saved.shift].name + 'の営業'
+  }[saved.phase];
+  $('resume').textContent = saved.phase === 'clear' ? '達成記録を見る' : 'つづきから';
+  $('save-info').textContent = DIFFICULTIES[saved.difficulty].name + ' ｜ ' + saved.day + '日目 ｜ ' + location;
+}
+
+function dialog(label, title, paragraphs, actionLabel, options = {}) {
+  const { face = null, onClose, variant = '', keepMusic = false } = options;
+  const modal = $('modal');
+  if (modal.open) return;
+  modalAction = onClose || (() => {});
+  modalKeepsMusic = keepMusic;
+  modal.dataset.variant = variant;
+  $('modal-label').textContent = label;
+  $('modal-title').textContent = title;
+  $('modal-copy').replaceChildren(...paragraphs.map(text => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    return paragraph;
+  }));
+  $('event-face').hidden = face === null;
+  if (face !== null) atlasFace($('event-face'), face);
+  $('dismiss').textContent = actionLabel;
+  modal.showModal();
+  previousTime = null;
+  syncAudio();
+}
+
+$('dismiss').onclick = () => $('modal').close();
+$('modal').onclose = () => {
+  const done = modalAction;
+  modalAction = null;
+  modalKeepsMusic = false;
+  previousTime = null;
+  done?.();
+  syncAudio();
+};
+
+$('help').onclick = () => dialog('宵待駅 一番ホーム', '遊び方', [
+  '発車案内の円が空になると、その便のお客さんが退店します。席と発車案内の路線名・行き先を見比べましょう。',
+  '丼を選び、「茹でる」で麺を茹でます。緑の区間で「盛る」を押すとジャスト湯切り。だし・具・薬味を合わせ、提供先の席で「へいお待ち！」を押します。',
+  '薬味は同じボタンをもう一度押すと普通に戻ります。無銭師が逃げたら、席の「お会計」を5回押しましょう。',
+  '具や薬味を載せる間は時計が止まり、補充や営業中のそば打ちをしている間は時計が進みます。',
+  '評判が上がると客足が増えます。名物店になると、たまに特別なお客さんが来ます。',
+  '累計売上' + yen(GOAL) + 'でクリア。朝・昼の終了時と閉店時に自動保存します。'
+], 'わかった');
+
+function pause() {
+  if ((currentScreen === 'shop' || currentScreen === 'prep') && !$('modal').open) {
+    dialog('一時停止', 'ひと休み', ['仕込み、釜、補充、発車の時計を止めています。'], '営業に戻る');
+  }
+}
+$('pause').onclick = pause;
+document.addEventListener('visibilitychange', () => {
+  previousTime = null;
+  if (document.hidden) {
+    releaseDough();
+    pause();
+  }
+  syncAudio();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('modal').open && !$('knead-popup').open && !$('work-popup').open &&
+    (currentScreen === 'shop' || currentScreen === 'prep')) {
+    event.preventDefault();
+    pause();
+  }
+});
+
+const pad = $('knead-pad');
+const popup = $('knead-popup');
+
+function resetKneading(workspace) {
+  $(workspace).append($('knead-workspace'));
+  kneading = { elapsed: 0, good: 0, started: false, done: false, angle: null, travel: 0, speed: 0, rotation: 0, pointer: null };
+  $('prep-status').textContent = '触れて回すと開始・' + KNEAD_SECONDS + '秒間';
+  $('speed-marker').style.left = '0';
+  $('dough').className = '';
+  $('dough').style.transform = '';
+}
+
+function newPrep() {
+  showScreen('prep');
+  service = null;
+  resetKneading('morning-workspace');
+  $('prep-day').textContent = state.day + '日目 ｜ ' + DIFFICULTIES[state.difficulty].name;
+  const bonus = SPECIAL_EVENTS[state.todayBonus];
+  $('prep-bonus').hidden = !bonus;
+  if (bonus) $('prep-bonus').textContent = bonus.effect.replace(/^明日/, '今日');
+  $('open-shop').hidden = true;
+}
+
+function pointAngle(event) {
+  const bounds = pad.getBoundingClientRect();
+  const x = event.clientX - bounds.left - bounds.width / 2;
+  const y = event.clientY - bounds.top - bounds.height / 2;
+  // 中心付近だけ角度の不定を避ける。円の半径は採点に使わない。
+  return Math.hypot(x, y) < bounds.width * .035 ? null : Math.atan2(y, x);
+}
+pad.onpointerdown = event => {
+  if (!kneading || kneading.done || kneading.pointer !== null || modalAction || event.button !== 0) return;
+  kneading.started = true;
+  kneading.pointer = event.pointerId;
+  kneading.angle = pointAngle(event);
+  pad.setPointerCapture(event.pointerId);
+};
+pad.onpointermove = event => {
+  if (!kneading || kneading.done || event.pointerId !== kneading.pointer || modalAction) return;
+  const angle = pointAngle(event);
+  if (angle !== null && kneading.angle !== null) {
+    const difference = angle - kneading.angle;
+    const delta = Math.atan2(Math.sin(difference), Math.cos(difference));
+    kneading.travel += delta;
+    kneading.rotation += delta;
+  }
+  kneading.angle = angle;
+};
+
+function releaseDough(event) {
+  if (!kneading || kneading.pointer === null || (event && event.pointerId !== kneading.pointer)) return;
+  const id = kneading.pointer;
+  kneading.pointer = null;
+  kneading.angle = null;
+  kneading.travel = 0;
+  if (pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
+}
+pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = releaseDough;
+
+function prepStep(elapsed) {
+  if (!kneading?.started || kneading.done || elapsed <= 0) return;
+  const dt = Math.min(elapsed, KNEAD_SECONDS - kneading.elapsed);
+  const sample = Math.abs(kneading.travel) / elapsed;
+  kneading.travel = 0;
+  kneading.speed += (sample - kneading.speed) * (1 - Math.exp(-dt * 7));
+  const [low, high] = kneadingRange(state);
+  const speed = kneading.speed;
+  const position = speed < low ? 28 * speed / low :
+    speed < high ? 28 + (speed - low) / (high - low) * 40 : 68 + Math.min(31, (speed - high) * 4);
+  $('speed-marker').style.left = position + '%';
+  kneading.elapsed += dt;
+  if (speed >= low && speed <= high) kneading.good += dt;
+  $('dough').className = kneading.good > 3 ? 'gloss' : Math.abs(kneading.rotation) > 3 || kneading.good > 1 ? 'smooth' : '';
+  $('dough').style.transform = 'rotate(' + kneading.rotation * .32 + 'rad)';
+  $('prep-status').textContent = 'あと ' + Math.ceil(KNEAD_SECONDS - kneading.elapsed) + '秒 ｜ ' +
+    (speed < low ? 'もう少し速く' : speed > high ? '少しゆっくり' : 'いい速さ！');
+  if (kneading.elapsed < KNEAD_SECONDS) return;
+
+  kneading.done = true;
+  releaseDough();
+  const quality = kneading.good >= 3.7 ? 2 : kneading.good >= 1.4 ? 1 : 0;
+  if (popup.open) {
+    closeKneading(quality);
+    return;
+  }
+  beginDay(state, quality);
+  const result = QUALITY[quality];
+  $('prep-status').textContent = result.name + '！ そば ' + result.noodle + '食 ／ 茹で ' + result.boil + '秒';
+  $('open-shop').hidden = false;
+}
+
+function closeKneading(quality) {
+  if (!popup.open) return;
+  releaseDough();
+  service.finishKneading(quality);
+  popup.close();
+  kneading = null;
+  refreshShop();
+}
+$('knead').onclick = () => {
+  if (!service.startKneading()) return;
+  resetKneading('popup-workspace');
+  popup.showModal();
+  refreshShop();
+};
+$('cancel-knead').onclick = () => closeKneading();
+popup.oncancel = event => {
+  event.preventDefault();
+  closeKneading();
+};
+
+for (const id of ['route-board', 'popup-routes']) {
+  const items = ROUTES.map((route, index) => {
+    const card = document.createElement('div');
+    card.className = 'route';
+    card.dataset.route = index;
+    card.innerHTML = '<div class="dial" role="timer"><span></span></div><div class="route-label"><small></small><b></b></div>';
+    const dial = card.querySelector('.dial');
+    const status = dial.firstElementChild;
+    card.querySelector('small').textContent = route.line;
+    card.querySelector('b').textContent = route.destination + '行き';
+    $(id).append(card);
+    return { card, dial, status };
+  });
+  routeBoards.push(items);
+}
+
+function drawRoutes() {
+  service.departures.forEach((train, index) => {
+    const remaining = Math.max(0, train.end - service.time);
+    const percentage = remaining / (train.end - train.begin) * 100;
+    const text = remaining ? Math.ceil(remaining) + '秒' : '発車';
+    const route = ROUTES[index];
+    for (const board of routeBoards) {
+      const { card, dial, status } = board[index];
+      card.classList.toggle('urgent', remaining > 0 && remaining <= URGENT_SECONDS);
+      card.classList.toggle('departed', !remaining);
+      dial.style.setProperty('--fill', percentage + '%');
+      setText(status, text);
+      const label = route.line + ' ' + route.destination + '行き ' + (remaining ? 'あと' + text : text);
+      if (dial.getAttribute('aria-label') !== label) dial.setAttribute('aria-label', label);
+    }
+  });
+}
+
+for (let index = 0; index < 3; index++) {
+  const seat = document.createElement('article');
+  seat.className = 'seat empty';
+  seat.innerHTML = `
+    <small class="vacant"></small>
+    <div class="customer" hidden>
+      <div class="order"><b></b><div class="recipe-tags"></div><small class="escape-time" hidden></small></div>
+      <div class="guest-summary">
+        <div class="portrait" aria-hidden="true"></div>
+        <div class="guest-details"><b class="seat-name"></b><div class="route-tag"><span></span><i>・</i><span></span></div></div>
+      </div>
+      <p class="seat-quote"></p>
+    </div>`;
+  seat.querySelector('.vacant').textContent = (index + 1) + '番席　空席';
+  const customer = seat.querySelector('.customer');
+  const action = button('へいお待ち！', withShopRefresh(() => {
+    if (service.seats[index]?.escaping) service.catchGuest(index);
+    else service.serve(index);
+  }), { className: 'seat-action' });
+  const sellout = button('売り切れを伝える', withShopRefresh(() => service.offerPlain(index)), { className: 'sellout' });
+  customer.append(action, sellout);
+  $('seats').append(seat);
+  seats.push({ seat, customer, action, sellout, vacant: seat.firstElementChild,
+    order: seat.querySelector('.order b'), recipe: seat.querySelector('.recipe-tags'),
+    escapeTime: seat.querySelector('.escape-time'), recipeKey: '',
+    portrait: seat.querySelector('.portrait'), name: seat.querySelector('.seat-name'),
+    line: seat.querySelector('.route-tag span:first-child'), destination: seat.querySelector('.route-tag span:last-child'),
+    quote: seat.querySelector('.seat-quote') });
+
+  const slot = document.createElement('div');
+  slot.className = 'bowl-slot';
+  const select = button('', withShopRefresh(() => service.chooseBowl(index)), { className: 'bowl-select' });
+  select.innerHTML = '<canvas class="bowl-art" width="376" height="216" aria-hidden="true"></canvas><b>丼 ' + (index + 1) + '</b><small></small>';
+  const controls = document.createElement('div');
+  controls.className = 'bowl-actions';
+  const spices = [];
+  for (const [group, label] of [['negiLevel', 'ネギ'], ['togarashiLevel', '唐辛子']]) {
+    for (const key of ['mashi', 'nashi']) {
+      const shortLabel = group === 'negiLevel' ? label : '辛子';
+      const spice = button(shortLabel + (key === 'mashi' ? '＋' : '抜'), withShopRefresh(() => service.adjustSpice(index, group, key)),
+        { label: '丼' + (index + 1) + ' ' + label + LEVEL[key] });
+      spice.classList.add(group === 'negiLevel' ? 'spice-negi' : 'spice-chili');
+      const icon = document.createElement('i');
+      icon.className = 'spice-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      spice.prepend(icon);
+      controls.append(spice);
+      spices.push({ spice, group, key });
+    }
+  }
+  const discard = button('破棄 −50円', withShopRefresh(() => service.discard(index)), { className: 'discard' });
+  controls.append(discard);
+  slot.append(select, controls);
+  $('bowls').append(slot);
+  bowls.push({ slot, select, canvas: select.querySelector('canvas'), text: select.querySelector('small'), spices, discard });
+}
+
+for (const [key, name] of Object.entries(NOODLES)) {
+  const pot = document.createElement('div');
+  pot.className = 'pot';
+  pot.innerHTML = '<b></b><div class="pot-progress" aria-hidden="true"><i></i></div><div class="pot-actions"></div>';
+  pot.querySelector('b').textContent = name + 'そば';
+  const boil = button('茹でる', withShopRefresh(() => service.boil(key)), { label: name + 'そばを茹でる' });
+  const drain = button('盛る', withShopRefresh(() => service.drain(key)), { label: name + 'そばを盛る' });
+  pot.querySelector('.pot-actions').append(boil, drain);
+  $('pots').append(pot);
+  pots[key] = { pot, boil, drain, meter: pot.querySelector('i') };
+}
+
+function addIngredient(parent, label, group, key) {
+  const control = button(label, withShopRefresh(() => service.ingredient(group, key)), { className: 'ingredient-label' });
+  control.dataset.ingredient = group;
+  $(parent).append(control);
+  ingredients.push({ control, label, group, key });
+}
+for (const [key, name] of Object.entries(DASHI)) addIngredient('dashi', name, 'dashi', key);
+for (const [key, item] of Object.entries(MENU)) {
+  if (item.topping) addIngredient('toppings', item.topping, 'topping', key);
+}
+for (const [key, item] of Object.entries(REFILLS)) {
+  const control = button(STOCK_NAMES[key], withShopRefresh(() => service.startRefill(key)), { label: item.label });
+  const detail = document.createElement('small');
+  detail.textContent = '＋' + item.amount + ' / ' + item.seconds + '秒';
+  control.append(detail);
+  $('inventory').append(control);
+  refillButtons.push(control);
+}
+
+function recipeBadge(kind, label) {
+  const badge = document.createElement('span');
+  badge.className = 'recipe-badge';
+  badge.dataset.ingredient = kind;
+  badge.textContent = label;
+  return badge;
+}
+
+function drawRecipe(view, order) {
+  view.recipe.hidden = order.escaping;
+  view.escapeTime.hidden = !order.escaping;
+  if (order.escaping) {
+    setText(view.escapeTime, '逃走まで ' + Math.ceil(order.escapeEnd - service.time) + '秒');
+    return;
+  }
+  const key = [order.noodle, order.dashi, order.menu, order.negi, order.chili].join('|');
+  if (view.recipeKey === key) return;
+  view.recipeKey = key;
+  const base = document.createElement('div');
+  base.className = 'recipe-base';
+  base.append(recipeBadge('noodle', NOODLES[order.noodle] + '麺'), recipeBadge('dashi', DASHI[order.dashi] + 'だし'));
+  const toppings = document.createElement('div');
+  toppings.className = 'recipe-extras';
+  toppings.append(recipeBadge('topping', MENU[order.menu].topping || '具なし'));
+  if (order.negi !== 'normal') toppings.append(recipeBadge('negi-' + order.negi, 'ネギ' + LEVEL[order.negi]));
+  if (order.chili !== 'normal') toppings.append(recipeBadge('chili-' + order.chili, '唐辛子' + LEVEL[order.chili]));
+  view.recipe.replaceChildren(base, toppings);
+}
+
+function drawSeats() {
+  service.seats.forEach((order, index) => {
+    const view = seats[index];
+    view.customer.hidden = !order;
+    view.vacant.hidden = !!order;
+    view.seat.classList.toggle('empty', !order);
+    if (!order) return;
+    const guest = GUESTS[order.person];
+    const urgent = order.deadline - service.time <= URGENT_SECONDS;
+    view.seat.classList.toggle('escaping', order.escaping);
+    view.seat.classList.toggle('urgent', !order.escaping && urgent);
+    view.seat.dataset.route = order.route;
+    showFace(view.portrait, order.person);
+    setText(view.name, guest.name);
+    setText(view.order, order.escaping ? '食い逃げ中！' : MENU[order.menu].name + 'そば');
+    drawRecipe(view, order);
+    const route = ROUTES[order.route];
+    setText(view.line, route.line);
+    setText(view.destination, route.destination + '行き');
+    setText(view.quote, '「' + (order.escaping ? 'ごちそうさん！' :
+      order.quote || (order.usual ? 'いつもの、お願い！' : guest.hello)) + '」');
+    setText(view.action, order.escaping ? 'お会計！ ' + order.clicks + '/5' : 'へいお待ち！');
+    view.action.disabled = !service.handsFree || (!order.escaping && !(service.bowl.noodle && service.bowl.dashi));
+    view.sellout.hidden = order.escaping || !service.soldOut(order);
+    view.sellout.disabled = !service.handsFree;
+  });
+}
+
+function drawKitchen() {
+  const available = service.handsFree;
+  setText($('selected-bowl'), '丼 ' + (service.selected + 1) + ' を調理中');
+  setText($('noodle-stock'), 'そば ' + state.stock.noodle + '食');
+  $('knead').disabled = !available;
+  service.bowls.forEach((bowl, index) => {
+    const view = bowls[index];
+    view.slot.classList.toggle('selected', index === service.selected);
+    view.select.setAttribute('aria-pressed', String(index === service.selected));
+    view.select.disabled = !available;
+    const contents = [NOODLES[bowl.noodle], DASHI[bowl.dashi], ...bowl.toppings.map(key => MENU[key].topping)].filter(Boolean);
+    const foodText = (bowl.isPerfectCooked ? '★ ' : '') + (contents.join('・') || '空');
+    const bowlDescription = '丼 ' + (index + 1) + '、' + foodText +
+      '、ネギ' + LEVEL[bowl.negiLevel] + '、唐辛子' + LEVEL[bowl.togarashiLevel];
+    if (view.select.getAttribute('aria-label') !== bowlDescription) {
+      view.select.setAttribute('aria-label', bowlDescription);
+      setText(view.text, foodText);
+      paintBowl(view.canvas, bowl);
+    }
+    for (const { spice, group, key } of view.spices) {
+      spice.disabled = !available;
+      spice.setAttribute('aria-pressed', String(bowl[group] === key));
+    }
+    view.discard.disabled = !available || bowl.empty;
+  });
+  for (const [key, view] of Object.entries(pots)) {
+    const pot = service.pots[key];
+    view.boil.disabled = !available || pot.state !== 'idle' || !state.stock.noodle;
+    view.drain.disabled = !available || pot.progress < 70 || Boolean(service.bowl.noodle);
+    setText(view.drain, pot.perfect ? '今！ 盛る' : '盛る');
+    view.pot.classList.toggle('just', pot.perfect);
+    view.meter.style.width = pot.progress + '%';
+  }
+  for (const { control, label, group, key } of ingredients) {
+    control.disabled = !available;
+    const topping = group === 'topping';
+    control.setAttribute('aria-pressed', String(topping ? service.bowl.toppings.includes(key) : service.bowl[group] === key));
+    if (topping) setText(control, label + ' ' + state.stock[key]);
+  }
+  for (const control of refillButtons) control.disabled = !available;
+}
+
+const workPopup = $('work-popup');
+workPopup.oncancel = event => event.preventDefault();
+
+function drawWork() {
+  const work = service.work;
+  if (!work) {
+    if (workPopup.open) workPopup.close();
+    return;
+  }
+  const refill = work.type === 'refill';
+  const ingredient = work.type === 'spice' ? (work.group === 'negiLevel' ? 'ネギ' : '唐辛子') : STOCK_NAMES[work.key];
+  const title = refill ? ingredient + 'を補充中…' : work.type === 'topping' ? ingredient + 'を追加中…' : ingredient + 'を調整中…';
+  setText($('work-title'), title);
+  setText($('work-seconds'), (Math.ceil(work.left * 10) / 10).toFixed(1) + '秒');
+  setText($('work-note'), refill ? '補充中も電車は発車します。' : '盛り付け中は発車時計が止まります。');
+  if (!workPopup.open) workPopup.showModal();
+}
+
+function startShift() {
+  service = new Service(state);
+  showScreen('shop');
+  service.tick(0);
+  refreshShop();
+}
+$('open-shop').onclick = startShift;
+
+// Measure the complete counter, including temporary buttons, before giving its free height to the portraits.
+const shopLayout = $('shop');
+const phonePortrait = matchMedia('(max-width: 519px) and (orientation: portrait)');
+let portraitFitFrame = 0;
+
+function schedulePortraitFit() {
+  if (currentScreen !== 'shop' || portraitFitFrame) return;
+  portraitFitFrame = requestAnimationFrame(fitGuestPortraits);
+}
+
+function fitGuestPortraits() {
+  portraitFitFrame = 0;
+  const viewport = window.visualViewport;
+  if (currentScreen !== 'shop' || (viewport && viewport.scale > 1.01)) return;
+  delete shopLayout.dataset.portraits;
+  shopLayout.style.removeProperty('--portrait-fit-size');
+  shopLayout.style.removeProperty('--portrait-inline-size');
+  if (!phonePortrait.matches) return;
+
+  const portrait = shopLayout.querySelector('.seat:not(.empty) .portrait');
+  if (!portrait) return;
+  const viewportHeight = Math.min(window.innerHeight, viewport?.height ?? window.innerHeight);
+  const safeEdge = parseFloat(getComputedStyle(shopLayout.parentElement).paddingBottom);
+  const pageBottom = () => shopLayout.getBoundingClientRect().bottom + window.scrollY;
+  const heightLimit = viewportHeight - safeEdge - 2;
+  const spare = heightLimit - pageBottom();
+  if (spare < 8) return;
+
+  const compactSize = portrait.offsetWidth;
+  const scale = portrait.getBoundingClientRect().height / compactSize;
+  const maximum = Math.min(portrait.parentElement.offsetWidth, 140);
+  const minimum = Math.min(compactSize + 10, maximum);
+  if (spare >= 24) {
+    shopLayout.dataset.portraits = 'large';
+    shopLayout.style.setProperty('--portrait-fit-size', minimum + 'px');
+    const remaining = heightLimit - pageBottom();
+    if (remaining >= 0) {
+      const size = Math.min(maximum, minimum + Math.floor(remaining / scale));
+      shopLayout.style.setProperty('--portrait-fit-size', size + 'px');
+      return;
+    }
+    delete shopLayout.dataset.portraits;
+    shopLayout.style.removeProperty('--portrait-fit-size');
+  }
+  const inlineSize = Math.min(Math.floor(maximum * .52), compactSize + Math.min(20, Math.floor(spare / scale)));
+  if (inlineSize <= compactSize) return;
+  shopLayout.style.setProperty('--portrait-inline-size', inlineSize + 'px');
+  if (pageBottom() > heightLimit) shopLayout.style.removeProperty('--portrait-inline-size');
+}
+
+if ('ResizeObserver' in window) new ResizeObserver(schedulePortraitFit).observe(shopLayout);
+window.addEventListener('resize', schedulePortraitFit);
+window.visualViewport?.addEventListener('resize', schedulePortraitFit);
+
+function report(label, heading, copy, rows, actionLabel, action) {
+  showScreen('result');
+  resultAction = action;
+  $('result-label').textContent = label;
+  $('result-title').textContent = heading;
+  $('result-copy').textContent = copy;
+  $('report').replaceChildren(...rows.map(([key, value]) => {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    term.textContent = key;
+    if (typeof value === 'string' || typeof value === 'number') detail.textContent = value;
+    else detail.append(value);
+    row.append(term, detail);
+    return row;
+  }));
+  $('next').textContent = actionLabel;
+  $('save-note').textContent = saveFailed ? 'このブラウザでは自動保存できませんでした。' : 'ここまで自動保存しました。';
+}
+
+function showRank(element, reputation) {
+  const rank = reputationRank(reputation);
+  element.dataset.rank = rank.key;
+  setText(element, rank.name);
+  element.title = '評判 ' + reputation + ' / 100';
+}
+
+function rankBadge(reputation) {
+  const element = document.createElement('span');
+  element.className = 'shop-rank';
+  showRank(element, reputation);
+  return element;
+}
+
+function advanceDay() {
+  state = nextDay(state);
+  save();
+  newPrep();
+}
+
+function specialReport() {
+  const achievement = SPECIAL_EVENTS[state.specialResult];
+  showScreen('special-result');
+  showFace($('special-face'), state.specialResult);
+  $('special-title').textContent = achievement.title;
+  $('special-effect').textContent = achievement.effect;
+}
+$('special-next').onclick = advanceDay;
+
+function dailyReport() {
+  const total = state.total + state.sales;
+  const clear = state.phase === 'clear';
+  const rows = [['難易度', DIFFICULTIES[state.difficulty].name], ['本日の売上', yen(state.sales)],
+    ['提供 / 退店', state.served + '杯 ／ ' + state.missed + '人'], ['本日の評判', state.rep + ' / 100'],
+    ['店の称号', rankBadge(state.rep)], ['累計売上', yen(total)]];
+  if (clear) rows.push(['達成日数', state.day + '日'],
+    ['ランキング用スコア', Math.max(1, 10000 - state.day) * 100000 + Math.min(99999, total)]);
+  report('営業日報 ／ ' + state.day + '日目', clear ? 'ステージ1 クリア！' : '本日の暖簾をしまう',
+    clear ? 'ステージ2へつづく' : '目標まで、あと' + yen(GOAL - total) + '。', rows,
+    clear ? 'タイトルへ →' : state.specialResult ? '閉店後のお知らせへ →' : '翌日の仕込みへ →', () => {
+      if (clear) return title();
+      if (state.specialResult) {
+        state.phase = 'special-result';
+        save();
+        specialReport();
+      } else advanceDay();
+    });
+}
+
+function boundary() {
+  if (state.shift === 2) {
+    state.phase = 'summary';
+    save();
+    dailyReport();
+    return;
+  }
+  const ended = SHIFTS[state.shift].name;
+  const next = SHIFTS[++state.shift].name;
+  state.pots = Object.fromEntries(Object.entries(service.pots).map(([key, pot]) =>
+    [key, { state: pot.state, progress: pot.progress }]));
+  save();
+  report(state.day + '日目 ／ ' + ended + 'の営業終了', next + 'の暖簾へ', '次の到着に備えましょう。',
+    [['ここまでの売上', yen(state.sales)], ['残りのそば', state.stock.noodle + '食'],
+      ['累計売上', yen(state.total + state.sales)]], next + 'の営業を始める →', startShift);
+}
+
+function refreshShop() {
+  if (currentScreen !== 'shop') return;
+  for (const cue of new Set(service.audioCues.splice(0))) shopAudio.play(cue);
+  const card = service.card;
+  if (state.phase === 'clear' && !card) {
+    save();
+    dailyReport();
+    return;
+  }
+  setText($('day-label'), state.day + '日目 ｜ ' + SHIFTS[state.shift].name + ' ｜ ' + DIFFICULTIES[state.difficulty].name);
+  showRank($('shop-rank'), state.rep);
+  setText($('shift-title'), SHIFTS[state.shift].title);
+  setText($('cash'), yen(state.total + state.sales));
+  setText($('message'), service.line);
+  drawRoutes();
+  drawSeats();
+  drawKitchen();
+  drawWork();
+  if (card && !service.kneading && !modalAction) {
+    if (state.phase === 'clear') save();
+    const actionLabel = state.phase === 'clear' ? '営業結果へ →' : '営業に戻る →';
+    dialog(card.kicker, card.title, [card.copy], actionLabel, {
+      face: card.face, variant: card.variant, keepMusic: true,
+      onClose: () => {
+        service.dismissCard();
+        refreshShop();
+      }
+    });
+    if (card.sound) shopAudio.play(card.sound);
+  } else if (service.finished) boundary();
+}
+
+$('next').onclick = () => resultAction?.();
+$('start').onclick = () => {
+  shopAudio.unlock();
+  state = freshDay(1, 0, chosenDifficulty);
+  newPrep();
+};
+$('resume').onclick = () => {
+  shopAudio.unlock();
+  state = load();
+  if (!state) return title();
+  if (state.phase === 'prep') newPrep();
+  else if (state.phase === 'shift') startShift();
+  else if (state.phase === 'special-result') specialReport();
+  else dailyReport();
+};
+
+function frame(now) {
+  if (!document.hidden && !modalAction && (currentScreen === 'shop' || currentScreen === 'prep')) {
+    const dt = previousTime === null ? 0 : (now - previousTime) / 1000;
+    previousTime = now;
+    if (currentScreen === 'prep') prepStep(dt);
+    else {
+      service.tick(dt);
+      if (service.kneading) prepStep(dt);
+      if (now - lastPaint >= 70 || service.card || service.finished || (workPopup.open && !service.work)) {
+        lastPaint = now;
+        refreshShop();
+      }
+    }
+  } else previousTime = null;
+  requestAnimationFrame(frame);
+}
+
+atlasFace($('aya'), 14);
+$('goal').textContent = yen(GOAL);
+drawAudioToggle();
+title();
+requestAnimationFrame(frame);
