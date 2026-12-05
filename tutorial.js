@@ -49,13 +49,13 @@ class PracticeService extends Service {
     });
   }
 
-  pay(order, price, reason, quote) {
-    super.pay(order, price, reason, quote);
+  pay(...args) {
+    super.pay(...args);
     if (this.s.served < PRACTICE_ORDERS.length) this.openPracticeOrder('正しく提供できました。次のお客さんの注文を見ましょう。');
   }
 
-  leave(order, quote, penalty) {
-    super.leave(order, quote, penalty);
+  leave(...args) {
+    super.leave(...args);
     const feedback = this.line;
     for (const bowl of this.bowls) bowl.clear();
     for (const pot of Object.values(this.pots)) pot.reset();

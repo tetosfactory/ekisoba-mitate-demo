@@ -10,6 +10,7 @@
   <script defer src="bowl-art.js"></script>
   <script defer src="audio.js"></script>
   <script defer src="service.js"></script>
+  <script defer src="gacha.js"></script>
   <script defer src="tutorial.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -42,6 +43,7 @@
     </header>
     <p id="practice-knead-help" class="practice-instructions" hidden>指を置いたまま点線に沿って円を描きます。青なら少し速く、赤なら少しゆっくり。緑の速さで回し続けましょう。</p>
     <p id="prep-bonus" hidden></p>
+    <p id="prep-limited" class="limited-note" hidden></p>
     <div id="morning-workspace">
       <div id="knead-workspace">
         <p>生地の周りを指でくるくる。緑の速さを保とう。</p>
@@ -103,10 +105,19 @@
     <small id="result-label"></small><h2 id="result-title"></h2><p id="result-copy"></p>
     <dl id="report"></dl><button id="next" class="primary"></button><small id="save-note"></small>
   </section>
+  <section id="gacha" class="sheet result gacha" hidden>
+    <small>閉店後の仕入れ</small><h2>仕入れガチャ</h2>
+    <p id="gacha-copy">明日だけ使える限定食材を、1日1回仕入れられます。</p>
+    <button id="gacha-box" class="gacha-box" aria-label="ガチャを引く"><span>仕入れ箱</span><small>タップして開ける</small></button>
+    <div id="gacha-result" class="gacha-result" hidden>
+      <small id="gacha-rarity"></small><b id="gacha-name"></b><span id="gacha-detail"></span>
+    </div>
+    <button id="gacha-next" class="primary" hidden>翌日の仕込みへ →</button>
+  </section>
   <section id="special-result" class="sheet result special-result" hidden>
     <div id="special-face" class="portrait" aria-hidden="true"></div>
     <small>閉店後のお知らせ</small><h2 id="special-title"></h2><p id="special-effect"></p>
-    <button id="special-next" class="primary">翌日の仕込みへ →</button>
+    <button id="special-next" class="primary">仕入れガチャへ →</button>
   </section>
 </main>
 <dialog id="modal" aria-labelledby="modal-title">

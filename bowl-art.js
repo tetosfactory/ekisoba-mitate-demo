@@ -20,7 +20,8 @@ function pathShape(context, fill, outline) {
 }
 
 function paintNoodles(context, noodle) {
-  const strands = noodle === 'juwari' ? ['#755034', '#d6ab70', '#bb8752'] : ['#986035', '#f2d89a', '#d9af72'];
+  const strands = LIMITED_ITEMS[noodle]?.colors ||
+    (noodle === 'juwari' ? ['#755034', '#d6ab70', '#bb8752'] : ['#986035', '#f2d89a', '#d9af72']);
   context.lineCap = 'round';
   for (let index = 0; index < 9; index++) {
     const y = 34 + index * 3.5;
@@ -83,6 +84,16 @@ function paintTopping(context, topping, x, y, scale) {
         ellipse(context, dx, dy, 4, 2.8, index % 2 ? '#f6ca6b' : '#db963e', angle);
       }
       break;
+    default: {
+      // 仕入れガチャの限定の具は、品ごとの2色で描く。
+      const [light, dark] = LIMITED_ITEMS[topping]?.colors || ['#e0c48a', '#8a6a3a'];
+      ellipse(context, 0, 1, 19, 10, dark, -.15);
+      ellipse(context, -1, -2, 17, 8, light, -.15);
+      for (let index = 0; index < 7; index++) {
+        const angle = index * 2.399;
+        ellipse(context, Math.cos(angle) * 9, -2 + Math.sin(angle) * 4, 3, 2, dark, angle);
+      }
+    }
   }
   context.restore();
 }
@@ -133,7 +144,7 @@ function paintBowl(canvas, bowl) {
   ellipse(context, 94, 42, 81, 32, '#f4efda');
   ellipse(context, 94, 43, 73, 26.5, '#778fab');
   const base = context.createLinearGradient(0, 18, 0, 70);
-  const colors = BROTH_COLORS[bowl.dashi] || ['#bdccda', '#ecf0e9'];
+  const colors = BROTH_COLORS[bowl.dashi] || LIMITED_ITEMS[bowl.dashi]?.colors || ['#bdccda', '#ecf0e9'];
   base.addColorStop(0, colors[0]);
   base.addColorStop(1, colors[1]);
   ellipse(context, 94, 43, 69, 24, base);

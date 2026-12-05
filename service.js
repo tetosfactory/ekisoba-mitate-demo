@@ -19,7 +19,9 @@ function reputationRank(value) {
 }
 const DIFFICULTIES = {
   easy: { name: '簡単', wait: 10 },
-  normal: { name: '普通', wait: 3 },
+  // 簡単と普通の間。発車までの時間は普通の2倍。
+  relaxed: { name: 'やや簡単', wait: 5 },
+  normal: { name: '普通', wait: 2.5 },
   hard: { name: '難しい', wait: 2 }
 };
 const ROUTES = [
@@ -49,11 +51,15 @@ const QUALITY = [
   { name: '上出来', noodle: 11, boil: 2.9, refill: 8 }
 ];
 const REFILLS = {
-  tempura: { label: '天ぷらを揚げる', amount: 3, seconds: 2.5 },
+  tempura: { label: '海老天を仕込む', amount: 3, seconds: 2.5 },
   egg: { label: '卵を補充', amount: 3, seconds: 2 },
   tanuki: { label: '揚げ玉を補充', amount: 3, seconds: 2 },
-  croquette: { label: 'コロッケを揚げる', amount: 3, seconds: 3 }
+  croquette: { label: 'コロッケを仕込む', amount: 3, seconds: 3 }
 };
+// 丼に載せる前に揚げる具。揚げている間は手が止まり、発車と釜の時計は進む。
+const FRY_SECONDS = { tempura: 1.5, croquette: 1.5 };
+// 「盛る」を押せる下限。ここからジャスト湯切りの手前までは早すぎで、麺を捨てて茹で直す。
+const EARLY_DRAIN = 60;
 const GUESTS = {
   misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！' },
   naoki: { name: '駅員の直樹', image: '02-naoki', menu: 'plain', hello: '休憩中に、かけを一杯。', thanks: 'ごちそうさま。仕事に戻ります！', late: 'そろそろ持ち場に戻ります。' },
@@ -69,10 +75,10 @@ const GUESTS = {
   chihiro: { name: '書店員の千尋', image: '12-chihiro', menu: 'tanuki', dashi: 'niboshi', hello: '煮干しだしのたぬき、ありますか？', thanks: '続きは電車で読もうっと。', late: 'あ、電車が来てたんだ。' },
   rabbit: { name: '月見の白兎', face: 0, menu: 'egg', noodle: 'juwari', boss: true, price: 500,
     hello: '……いつもの、かつお十割の月見だ。', thanks: '……この一杯、参った。', late: '……発車か。',
-    arrivalCue: 'rabbit-arrival', perfectQuote: '……うまかったぜ。' },
+    arrivalCue: 'rabbit-arrival', perfectQuote: '……うまかったぜ。', repelQuote: '……辛っ。今日のところは引いてやる。' },
   ageha: { name: 'コロッケの揚羽', face: 1, menu: 'croquette', dashi: 'kombu', boss: true, price: 600,
     hello: 'コロッケはね、サクサクじゃないと意味がないの。', thanks: 'いい揚げ加減。私の負けよ。', late: 'あら、もう出発ね。',
-    arrivalCue: 'ageha-arrival', perfectQuote: '美味しかったわよ。' },
+    arrivalCue: 'ageha-arrival', perfectQuote: '美味しかったわよ。', repelQuote: 'か、辛いじゃない！ 覚えてなさいよ！' },
   reporter: { name: '旅客の佐伯', specialFace: 0, menu: 'plain', dashi: 'niboshi',
     hello: '煮干しだしのかけ、お願いします。', thanks: 'ごちそうさまです。ちょっとメモを失礼。', late: 'そろそろ乗る時間ですね。' },
   gourmet: { name: '美食家の紳士', specialFace: 1, menu: 'tempura', dashi: 'kombu', noodle: 'juwari', negi: 'nashi', chili: 'mashi',
@@ -92,7 +98,8 @@ function difficultyKey(key) {
 function freshDay(day = 1, total = 0, difficulty = 'normal') {
   return { version: 1, phase: 'prep', difficulty, day, total, shift: 0, quality: 1, stock: {},
     sales: 0, served: 0, missed: 0, rep: 25, seed: Math.floor(Math.random() * 0x7fffffff),
-    specialVisit: null, specialResult: null, todayBonus: null, rakugoRegular: false };
+    specialVisit: null, specialResult: null, todayBonus: null, rakugoRegular: false,
+    limited: null, gachaPull: null };
 }
 
 function nextDay(state) {
@@ -100,6 +107,8 @@ function nextDay(state) {
   next.rep = state.rep;
   next.rakugoRegular = state.rakugoRegular || state.specialResult === 'rakugo';
   next.todayBonus = state.specialResult === 'rakugo' ? null : state.specialResult;
+  // 仕入れガチャの限定品は翌日1日だけ使え、余っても持ち越さない。
+  next.limited = state.gachaPull ? { key: state.gachaPull, left: GACHA.servings } : null;
   return next;
 }
 
@@ -144,6 +153,16 @@ function arrivals(state, rng) {
     if (todayBonus === 'photographer') queue.push({ at: 20, person: 'nao', route: 1, flexible: true });
   }
   if (state.rakugoRegular && shift === 1) queue.push({ at: 9, person: 'rakugo', route: 0, usual: true });
+  if (state.limited) {
+    // 仕入れガチャの限定品。通常の乱数とは別の種を使い、来店の並びは変えない。
+    const limitedRng = randomFrom(state.seed ^ (0x11e7ed + shift * 977));
+    queue.forEach((entry, index) => {
+      if (GUESTS[entry.person].boss || entry.usual) return;
+      const seeker = GACHA.seekers.some(([seekShift, seekIndex]) => seekShift === shift && seekIndex === index);
+      if (seeker) entry.limited = 'seek';
+      else if (limitedRng() < GACHA.addOnRate) entry.limited = 'add';
+    });
+  }
   return queue.sort((a, b) => a.at - b.at);
 }
 
@@ -167,16 +186,51 @@ class Service {
     this.special = specialCandidate(state);
     this.lastArrival = -Infinity;
     this.pots = { nihachi: new NoodlePot(), juwari: new NoodlePot() };
-    for (const [key, data] of Object.entries(state.pots || {})) Object.assign(this.pots[key], data);
+    // 仕入れガチャの限定品（この日だけ）。state.limited と同じものを指すので、残り数はそのまま保存される。
+    this.limited = state.limited && LIMITED_ITEMS[state.limited.key] ? state.limited : null;
+    if (this.limitedKind === 'noodle') this.pots[this.limited.key] = new NoodlePot();
+    for (const [key, data] of Object.entries(state.pots || {})) if (this.pots[key]) Object.assign(this.pots[key], data);
     this.refill = null;
     this.kneading = false;
     this.events = [];
     this.audioCues = [];
+    this.toasts = [];
     this.line = SHIFTS[state.shift].line;
     this.catAt = rng() < .34 ? 6 + rng() * 12 : Infinity;
   }
 
   get bowl() { return this.bowls[this.selected]; }
+  get limitedKind() { return this.limited ? LIMITED_ITEMS[this.limited.key].kind : null; }
+  isLimited(key) { return Boolean(this.limited) && key === this.limited.key; }
+
+  // 限定品が、在庫・釜・丼のどこかにまだあるか。
+  limitedReady(key) {
+    return this.limited.left > 0 || (this.pots[key] && this.pots[key].state !== 'idle') ||
+      this.bowls.some(bowl => bowl.noodle === key || bowl.dashi === key || bowl.toppings.includes(key));
+  }
+
+  applyLimited(order, seeker) {
+    const key = this.limited.key;
+    const item = LIMITED_ITEMS[key];
+    order.limited = key;
+    order.baseNoodle = order.noodle;
+    order.baseDashi = order.dashi;
+    order.baseMenu = order.menu;
+    if (item.kind === 'dashi') order.dashi = key;
+    else if (item.kind === 'noodle') order.noodle = key;
+    else {
+      if (seeker) {
+        order.menu = 'plain';
+        order.dishName = item.dish || item.name + 'そば';
+      }
+      order.extra = key;
+    }
+    order.usual = false;
+    if (!order.special) {
+      order.quote = seeker ? '限定の' + item.name + 'があるって聞いて！' :
+        item.kind === 'topping' ? item.name + 'も載せてください！' : '今日は' + item.name + 'でお願いします！';
+    }
+  }
   get card() { return this.events[0]; }
   get playable() { return this.s.phase === 'shift' && (!this.card || this.kneading); }
   get handsFree() { return this.playable && !this.refill && !this.kneading; }
@@ -185,7 +239,11 @@ class Service {
       !this.seats.some(Boolean) && !this.refill && !this.kneading && !this.card;
   }
 
-  notify(line) { this.line = line; }
+  // line は読み上げ用の全文。toast は席の上に短く出す吹き出し（seat を省くと席の列の中央）。
+  notify(line, toast) {
+    this.line = line;
+    if (toast) this.toasts.push(toast);
+  }
   dismissCard() { this.events.shift(); }
 
   addGuest(entry, seat) {
@@ -195,6 +253,13 @@ class Service {
       negi: guest.negi || (entry.detailed ? 'nashi' : 'normal'),
       chili: guest.chili || (entry.detailed ? 'mashi' : 'normal'), clicks: 0, escaping: false,
       usual: Boolean(entry.usual || (guest.regular && this.s.day > 1)) };
+    // entry.limited は来店枠の印（'seek' / 'add'）。注文の limited には、実際に使う限定品の名前だけを入れる。
+    order.limited = null;
+    const specialPick = entry.special && ['gourmet', 'master'].includes(entry.person) &&
+      randomFrom(this.s.seed ^ 0x5bec1a1)() < GACHA.specialRate;
+    if (this.limited?.left > 0 && !guest.boss && (entry.limited || specialPick)) {
+      this.applyLimited(order, entry.limited === 'seek');
+    }
     this.seats[seat] = order;
     this.lastArrival = this.time;
     if (entry.special) this.s.specialVisit = entry.person;
@@ -206,35 +271,45 @@ class Service {
   }
 
   hasNoodles(order) {
+    if (this.isLimited(order.noodle)) return this.limitedReady(order.noodle);
     return this.s.stock.noodle || this.pots[order.noodle].state !== 'idle' ||
       this.bowls.some(bowl => bowl.noodle === order.noodle);
   }
 
   soldOut(order) {
+    if (order.limited && !this.limitedReady(order.limited)) return true;
     return !this.hasNoodles(order) || (order.menu !== 'plain' && !this.s.stock[order.menu] &&
-      !this.bowls.some(bowl => bowl.toppings.includes(order.menu)));
+      !this.bowls.some(bowl => bowl.toppings.includes(order.menu)) &&
+      !(this.refill?.bowl !== undefined && this.refill.key === order.menu));
   }
 
   offerPlain(seat) {
     const order = this.seats[seat];
     if (!this.handsFree || !order || order.escaping || !this.soldOut(order)) return;
+    if (order.limited && !this.limitedReady(order.limited) && order.flexible) {
+      // 限定が切れたら、限定を抜いたいつもの注文に戻す。
+      Object.assign(order, { noodle: order.baseNoodle, dashi: order.baseDashi, menu: order.baseMenu,
+        extra: null, limited: null, dishName: null, quote: 'じゃあ、限定なしで！' });
+      this.notify(GUESTS[order.person].name + '「' + order.quote + '」');
+      return;
+    }
     if (order.flexible && !GUESTS[order.person].boss && order.menu !== 'plain' && this.hasNoodles(order)) {
       order.menu = 'plain';
       order.usual = false;
       order.quote = 'じゃあ、かけそばを！';
       this.notify(GUESTS[order.person].name + '「' + order.quote + '」');
     } else {
-      this.leave(order, '「売り切れか。また今度！」', 3);
+      this.leave(order, '「売り切れか。また今度！」', 3, { text: '売り切れ', sub: '「また今度！」', kind: 'bad' });
       this.audioCues.push('error');
     }
   }
 
-  leave(order, quote, penalty) {
+  leave(order, quote, penalty, toast) {
     this.seats[order.seat] = null;
     this.events = this.events.filter(event => event.order !== order);
     this.s.missed++;
     this.s.rep = Math.max(0, this.s.rep - penalty);
-    this.notify(GUESTS[order.person].name + quote);
+    this.notify(GUESTS[order.person].name + quote, toast && { ...toast, seat: order.seat });
   }
 
   chooseBowl(index) {
@@ -243,36 +318,77 @@ class Service {
 
   boil(key) {
     const pot = this.pots[key];
-    if (!this.handsFree || pot.state !== 'idle') return;
-    if (!this.s.stock.noodle) return this.notify('そばが売り切れです。「仕込む」で補充できます。');
+    if (!this.handsFree || !pot || pot.state !== 'idle') return;
+    if (this.isLimited(key)) {
+      if (!this.limited.left) return this.notify('限定のそばが売り切れです。', { text: '限定が売り切れ', kind: 'bad' });
+      this.limited.left--;
+      pot.state = 'boiling';
+      this.audioCues.push('boil');
+      return this.notify(noodleName(key) + 'を茹でています。');
+    }
+    if (!this.s.stock.noodle) {
+      return this.notify('そばが売り切れです。「仕込む」で補充できます。', { text: 'そばが売り切れ', sub: '「仕込む」で補充', kind: 'bad' });
+    }
     this.s.stock.noodle--;
     pot.state = 'boiling';
     this.audioCues.push('boil');
-    this.notify(NOODLES[key] + 'を茹でています。');
+    this.notify(noodleName(key) + 'を茹でています。');
   }
 
   drain(key) {
     if (!this.handsFree) return;
     const pot = this.pots[key];
-    if (pot.progress < 70) return;
-    if (this.bowl.noodle) return this.notify('この丼には麺が入っています。');
+    if (pot.progress < EARLY_DRAIN) return;
+    if (this.bowl.noodle) return this.notify('この丼には麺が入っています。', { text: '麺が入っています', kind: 'bad' });
+    if (pot.progress < 70) {
+      pot.reset();
+      this.audioCues.push('error');
+      return this.notify('早すぎ！ 麺が硬いので捨てました。' + noodleName(key) + 'を茹で直しましょう。',
+        { text: '早すぎ！', sub: '麺を捨てました', kind: 'bad' });
+    }
     this.bowl.noodle = key;
     this.bowl.isPerfectCooked = pot.perfect;
     pot.reset();
     this.audioCues.push(this.bowl.isPerfectCooked ? 'perfect' : 'drain');
-    this.notify(this.bowl.isPerfectCooked ? 'ジャスト湯切り！' : '湯切りできました。');
+    if (this.bowl.isPerfectCooked) this.notify('ジャスト湯切り！', { text: 'ジャスト湯切り！', kind: 'good' });
+    else this.notify('湯切りできました。');
   }
 
   ingredient(group, key) {
     if (!this.handsFree) return;
     const bowl = this.bowl;
     if (group === 'dashi') {
-      if (bowl.dashi) return this.notify('だしが入っています。別の丼を選ぶか、破棄してください。');
+      if (bowl.dashi) {
+        return this.notify('だしが入っています。別の丼を選ぶか、破棄してください。', { text: 'だしが入っています', kind: 'bad' });
+      }
+      if (this.isLimited(key)) {
+        if (!this.limited.left) return this.notify('限定のだしが売り切れです。', { text: '限定が売り切れ', kind: 'bad' });
+        this.limited.left--;
+      }
       bowl.dashi = key;
     } else if (group === 'topping') {
       if (bowl.toppings.includes(key)) return;
-      if (!this.s.stock[key]) return this.notify('具材が売り切れです。下の補充ボタンを使えます。');
+      const limited = this.isLimited(key);
+      if (bowl.toppings.length >= 2 || (bowl.toppings.length === 1 && !limited && !this.isLimited(bowl.toppings[0]))) {
+        return this.notify('具は1つまでです。2つ目に載せられるのは、本日の限定の具だけです。',
+          { text: '具は1つまで', sub: '2つ目は限定の具だけ', kind: 'bad' });
+      }
+      if (limited) {
+        if (!this.limited.left) return this.notify('限定の具が売り切れです。', { text: '限定が売り切れ', kind: 'bad' });
+        this.limited.left--;
+        bowl.toppings.push(key);
+        this.audioCues.push('place');
+        return;
+      }
+      if (!this.s.stock[key]) {
+        return this.notify('具材が売り切れです。下の補充ボタンを使えます。', { text: MENU[key].topping + 'が売り切れ', sub: '補充しましょう', kind: 'bad' });
+      }
       this.s.stock[key]--;
+      if (FRY_SECONDS[key]) {
+        this.refill = { key, left: FRY_SECONDS[key], bowl: this.selected };
+        this.audioCues.push('boil');
+        return this.notify(MENU[key].topping + 'を揚げています。揚げている間も、発車の時計は進みます。');
+      }
       bowl.toppings.push(key);
     } else {
       bowl[group] = bowl[group] === key ? 'normal' : key;
@@ -292,7 +408,7 @@ class Service {
     this.bowl.clear();
     this.s.sales = Math.max(-this.s.total, this.s.sales - 50);
     this.audioCues.push('error');
-    this.notify('丼を破棄しました（−50円）。');
+    this.notify('丼を破棄しました（−50円）。', { text: '破棄 −50円', kind: 'bad' });
   }
 
   startRefill(key) {
@@ -314,15 +430,17 @@ class Service {
     if (!result) return;
     this.s.stock.noodle += result.refill;
     this.audioCues.push('refill');
-    this.notify(result.name + '！ そばを' + result.refill + '食仕込みました。');
+    this.notify(result.name + '！ そばを' + result.refill + '食仕込みました。',
+      { text: result.name + '！', sub: 'そば＋' + result.refill + '食', kind: 'good' });
   }
 
-  pay(order, price, reason, quote = GUESTS[order.person].thanks) {
+  pay(order, price, reason, quote = GUESTS[order.person].thanks, reputation = 4, shortReason = '') {
     this.s.sales += price;
     this.s.served++;
-    this.s.rep = Math.min(100, this.s.rep + 4);
+    this.s.rep = Math.min(100, this.s.rep + reputation);
     this.seats[order.seat] = null;
-    this.notify(GUESTS[order.person].name + '「' + quote + '」 ' + reason + ' ＋' + price + '円');
+    this.notify(GUESTS[order.person].name + '「' + quote + '」 ' + reason + (price ? ' ＋' + price + '円' : ''),
+      { seat: order.seat, kind: 'good', text: price ? '＋' + price + '円' : '評判＋' + reputation, sub: shortReason || '' });
     if (this.s.total + this.s.sales >= GOAL) this.s.phase = 'clear';
     this.audioCues.push(this.s.phase === 'clear' ? 'clear' : 'success');
   }
@@ -331,17 +449,19 @@ class Service {
     const order = this.seats[seat];
     if (!this.handsFree || !order || order.escaping) return;
     const bowl = this.bowl;
-    if (!bowl.dashi || !bowl.noodle) return this.notify('選んだ丼に、だしと麺を入れましょう。');
+    if (!bowl.dashi || !bowl.noodle) return this.notify('選んだ丼に、だしと麺を入れましょう。', { text: 'だしと麺を入れましょう', kind: 'bad' });
     const guest = GUESTS[order.person];
-    const price = guest.price || MENU[order.menu].price + (order.noodle === 'juwari' ? 50 : 0) + (order.chili === 'mashi' ? 20 : 0);
-    const correctTopping = order.menu === 'plain' ? !bowl.toppings.length :
-      bowl.toppings.length === 1 && bowl.toppings[0] === order.menu;
+    const limitedBonus = order.limited ? GACHA.bonus[LIMITED_ITEMS[order.limited].rarity] : 0;
+    const price = guest.price || MENU[order.menu].price + (order.noodle === 'juwari' ? 50 : 0) +
+      (order.chili === 'mashi' ? 20 : 0) + limitedBonus;
+    const expected = [...(order.menu === 'plain' ? [] : [order.menu]), ...(order.extra ? [order.extra] : [])];
+    const correctTopping = bowl.toppings.length === expected.length && expected.every(key => bowl.toppings.includes(key));
     const spicy = guest.boss && bowl.togarashiLevel === 'mashi';
     if (bowl.noodle !== order.noodle || bowl.dashi !== order.dashi || !correctTopping ||
         (!spicy && (bowl.negiLevel !== order.negi || bowl.togarashiLevel !== order.chili))) {
       bowl.clear();
       this.s.sales = Math.max(-this.s.total, this.s.sales - price);
-      this.leave(order, '「注文と違うよ！」 作り間違い −' + price + '円', 8);
+      this.leave(order, '「注文と違うよ！」 作り間違い −' + price + '円', 8, { text: '注文と違う！', sub: '−' + price + '円', kind: 'bad' });
       this.audioCues.push('error');
       return;
     }
@@ -352,9 +472,14 @@ class Service {
       order.escaping = true;
       order.escapeEnd = this.time + 10;
       this.audioCues.push('alert');
-      return this.notify(guest.name + 'が食い逃げ！ 「お会計」を5回押そう。');
+      return this.notify(guest.name + 'が食い逃げ！ 「お会計」を5回押そう。',
+        { seat: order.seat, text: '食い逃げ！', sub: '「お会計」を5回', kind: 'bad' });
     }
-    const extra = spicy ? 300 : perfect ? (guest.boss ? 200 : 150) : 0;
+    if (spicy) {
+      // 唐辛子で撃退すると代金は入らないが、評判は通常の倍上がる。
+      return this.pay(order, 0, '唐辛子で撃退！ 評判＋8', guest.repelQuote, 8, '唐辛子で撃退！');
+    }
+    const extra = perfect ? (guest.boss ? 200 : 150) : 0;
     const satisfied = guest.boss && perfect && !spicy;
     if (satisfied) {
       this.events.push({ face: guest.face, title: guest.name, kicker: 'ジャスト湯切り', variant: 'satisfied',
@@ -364,28 +489,30 @@ class Service {
       this.s.specialResult = order.person;
     }
     const tip = this.s.todayBonus === 'gourmet' && !guest.boss ? 60 : 0;
+    const limitedName = order.limited ? LIMITED_ITEMS[order.limited].name : '';
     this.pay(order, price + bonus + extra + tip,
-      '発車前 ＋50円' + (extra ? '・' + (spicy ? '唐辛子撃退' : '絶妙の湯切り') : '') +
-        (tip ? '・チップ＋60円' : ''),
-      satisfied ? guest.perfectQuote : guest.thanks);
+      '発車前 ＋50円' + (extra ? '・絶妙の湯切り' : '') +
+        (tip ? '・チップ＋60円' : '') + (limitedName ? '・限定の' + limitedName : ''),
+      satisfied ? guest.perfectQuote : guest.thanks, order.limited ? GACHA.reputation : 4,
+      limitedName ? '限定の' + limitedName + '！' : extra ? '絶妙の湯切り' : tip ? 'チップ＋60円' : 'ごちそうさま');
   }
 
   catchGuest(seat) {
     const order = this.seats[seat];
     if (!this.handsFree || !order?.escaping) return;
-    if (++order.clicks >= 5) this.pay(order, GUESTS[order.person].price + 50, 'お会計を回収');
+    if (++order.clicks >= 5) this.pay(order, GUESTS[order.person].price + 50, 'お会計を回収', undefined, 4, 'お会計を回収');
     else this.audioCues.push('place');
   }
 
   steal() {
     let index = this.bowls.findIndex(bowl => bowl.toppings.length);
     let item;
-    if (index !== -1) item = MENU[this.bowls[index].toppings.pop()].topping;
+    if (index !== -1) item = toppingName(this.bowls[index].toppings.pop());
     else {
       index = this.bowls.findIndex(bowl => bowl.noodle);
       if (index === -1) return;
       const bowl = this.bowls[index];
-      item = NOODLES[bowl.noodle] + 'そば';
+      item = noodleName(bowl.noodle).replace(/そば$/, '') + 'そば';
       bowl.noodle = null;
       bowl.isPerfectCooked = false;
     }
@@ -435,22 +562,27 @@ class Service {
     if (this.departures.some(train => before < train.end && train.end <= this.time)) this.audioCues.push('departure');
     for (const pot of Object.values(this.pots)) pot.advance(dt, QUALITY[this.s.quality].boil);
     if (this.refill && (this.refill.left -= dt) <= 0) {
-      const { key } = this.refill;
-      this.s.stock[key] += REFILLS[key].amount;
+      const { key, bowl } = this.refill;
       this.refill = null;
       this.audioCues.push('refill');
-      this.notify(REFILLS[key].label + '作業が完了しました。');
+      if (bowl !== undefined) {
+        this.bowls[bowl].toppings.push(key);
+        this.notify(MENU[key].topping + 'が揚がり、丼' + (bowl + 1) + 'に載せました。');
+      } else {
+        this.s.stock[key] += REFILLS[key].amount;
+        this.notify(REFILLS[key].label + '作業が完了しました。');
+      }
     }
     const boarding = [];
     for (const order of this.seats) {
       if (!order) continue;
       if (order.escaping && this.time >= order.escapeEnd) {
-        this.leave(order, 'に逃げられた！', 30);
+        this.leave(order, 'に逃げられた！', 30, { text: '逃げられた！', sub: '評判−30', kind: 'bad' });
         this.audioCues.push('error');
       }
       else if (!order.escaping && this.time >= order.deadline) {
         this.leave(order, '「' + GUESTS[order.person].late + '」 ' +
-          ROUTES[order.route].destination + '行きが発車。', 10);
+          ROUTES[order.route].destination + '行きが発車。', 10, { text: '乗り遅れ', sub: '「' + GUESTS[order.person].late + '」', kind: 'bad' });
         boarding.push(order);
       }
     }

@@ -8,7 +8,7 @@ const KNEAD_SAMPLE_SECONDS = .15;
 const KNEAD_SMOOTH_SECONDS = .32;
 const URGENT_SECONDS = 8;
 const STOCK_NAMES = Object.fromEntries(Object.entries(REFILLS).map(([key]) => [key, MENU[key].topping]));
-const SCREENS = ['title', 'prep', 'shop', 'result', 'special-result'];
+const SCREENS = ['title', 'prep', 'shop', 'result', 'special-result', 'gacha'];
 const seats = [], bowls = [], routeBoards = [], pots = {}, ingredients = [], refillButtons = [];
 let state, service, currentScreen = 'title', chosenDifficulty = 'normal', saveFailed = false;
 let modalAction, resultAction, kneading, previousTime = null, lastPaint = 0;
@@ -39,14 +39,14 @@ function withShopRefresh(action) {
 function load() {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE));
-    if (!data || data.version !== 1 || !['shift', 'summary', 'clear', 'prep', 'special-result'].includes(data.phase) ||
+    if (!data || data.version !== 1 || !['shift', 'summary', 'clear', 'prep', 'special-result', 'gacha'].includes(data.phase) ||
       !Number.isInteger(data.day) || data.day < 1 || !SHIFTS[data.shift] || !Number.isInteger(data.shift) ||
       !QUALITY[data.quality] || !Number.isInteger(data.quality) ||
       !['total', 'sales', 'served', 'missed', 'rep', 'seed'].every(key => Number.isSafeInteger(data[key]))) return null;
     const stockKeys = ['noodle', ...Object.keys(REFILLS)];
     if (data.phase !== 'prep' && !stockKeys.every(key => Number.isSafeInteger(data.stock?.[key]) && data.stock[key] >= 0)) return null;
     if (data.pots && !Object.entries(data.pots).every(([key, pot]) =>
-      Object.hasOwn(NOODLES, key) && pot && ['idle', 'ready', 'boiling'].includes(pot.state) &&
+      (Object.hasOwn(NOODLES, key) || LIMITED_ITEMS[key]?.kind === 'noodle') && pot && ['idle', 'ready', 'boiling'].includes(pot.state) &&
       Number.isFinite(pot.progress) && pot.progress >= 0 && pot.progress <= 100)) return null;
     data.difficulty = difficultyKey(data.difficulty);
     data.rep = Math.min(100, Math.max(0, data.rep));
@@ -54,6 +54,9 @@ function load() {
       data[key] = Object.hasOwn(SPECIAL_EVENTS, data[key]) ? data[key] : null;
     }
     data.rakugoRegular = data.rakugoRegular === true;
+    data.gachaPull = Object.hasOwn(LIMITED_ITEMS, data.gachaPull) ? data.gachaPull : null;
+    data.limited = Object.hasOwn(LIMITED_ITEMS, data.limited?.key) && Number.isSafeInteger(data.limited.left) &&
+      data.limited.left >= 0 ? { key: data.limited.key, left: data.limited.left } : null;
     if (data.phase === 'special-result' && !data.specialResult) data.phase = 'summary';
     return data;
   } catch {
@@ -133,7 +136,7 @@ const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, item]) => {
     drawDifficulty();
   });
   const hint = document.createElement('small');
-  hint.textContent = { easy: '時間たっぷり', normal: 'ほどよい速さ', hard: '発車は早め' }[key];
+  hint.textContent = { easy: '時間たっぷり', relaxed: '少しゆとり', normal: 'ほどよい速さ', hard: '発車は早め' }[key];
   element.append(hint);
   $('difficulty-options').append(element);
   return { key, element };
@@ -154,7 +157,7 @@ function title() {
   if (!saved) return;
   const location = {
     clear: 'ステージ1 クリア', summary: '営業の締め', prep: '朝の仕込み',
-    'special-result': '閉店後のお知らせ', shift: SHIFTS[saved.shift].name + 'の営業'
+    'special-result': '閉店後のお知らせ', gacha: '仕入れガチャ', shift: SHIFTS[saved.shift].name + 'の営業'
   }[saved.phase];
   $('resume').textContent = saved.phase === 'clear' ? '達成記録を見る' : 'つづきから';
   $('save-info').textContent = DIFFICULTIES[saved.difficulty].name + ' ｜ ' + saved.day + '日目 ｜ ' + location;
@@ -202,10 +205,11 @@ $('modal').onclose = () => {
 
 $('help').onclick = () => dialog('宵待駅 一番ホーム', '遊び方', [
   '発車案内の円が空になると、その便のお客さんが退店します。席と発車案内の路線名・行き先を見比べましょう。',
-  '丼を選び、「茹でる」で麺を茹でます。緑の区間で「盛る」を押すとジャスト湯切り。だし・具・薬味を合わせ、提供先の席で「へいお待ち！」を押します。',
+  '丼を選び、「茹でる」で麺を茹でます。緑の区間で「盛る」を押すとジャスト湯切り。赤の区間で盛ると麺が硬く、捨てて茹で直しになります。だし・具・薬味を合わせ、提供先の席で「へいお待ち！」を押します。',
   '薬味は同じボタンをもう一度押すと普通に戻ります。無銭師が逃げたら、席の「お会計」を5回押しましょう。',
-  '補充や営業中のそば打ちをしている間も、発車時計は進みます。',
+  '海老天とコロッケは揚げてから載せます。揚げている間や、補充・営業中のそば打ちをしている間も、発車時計は進みます。',
   '評判が上がると客足が増えます。名物店になると、たまに特別なお客さんが来ます。',
+  '1日の終わりに仕入れガチャを1回引けます。限定品は翌日だけ・数量限定で使え、注文に入っていると高く売れます。2つ目の具に載せられるのは限定の具だけです。',
   '累計売上' + yen(GOAL) + 'でクリア。朝・昼の終了時と閉店時に自動保存します。'
 ], 'わかった');
 
@@ -260,6 +264,13 @@ function newPrep() {
   const bonus = SPECIAL_EVENTS[state.todayBonus];
   $('prep-bonus').hidden = !bonus;
   if (bonus) $('prep-bonus').textContent = bonus.effect.replace(/^明日/, '今日');
+  const limited = !practice && state.limited && LIMITED_ITEMS[state.limited.key];
+  $('prep-limited').hidden = !limited;
+  if (limited) {
+    $('prep-limited').dataset.rarity = limited.rarity;
+    $('prep-limited').textContent = '本日の限定：' + limited.name + '（' + GACHA.rarityNames[limited.rarity] + '）残り' +
+      state.limited.left + '食';
+  }
   $('open-shop').textContent = practice ? '注文の練習へ →' : '朝の暖簾をかける →';
   $('open-shop').hidden = true;
 }
@@ -449,17 +460,29 @@ for (let index = 0; index < 3; index++) {
   bowls.push({ slot, select, canvas: select.querySelector('canvas'), text: select.querySelector('small'), spices, discard });
 }
 
-for (const [key, name] of Object.entries(NOODLES)) {
+function makePot(view, name) {
   const pot = document.createElement('div');
   pot.className = 'pot';
   pot.innerHTML = '<b></b><div class="pot-progress" aria-hidden="true"><i></i></div><div class="pot-actions"></div>';
-  pot.querySelector('b').textContent = name + 'そば';
-  const boil = button('茹でる', withShopRefresh(() => service.boil(key)), { label: name + 'そばを茹でる' });
-  const drain = button('盛る', withShopRefresh(() => service.drain(key)), { label: name + 'そばを盛る' });
+  const boil = button('茹でる', withShopRefresh(() => service.boil(view.key)));
+  const drain = button('盛る', withShopRefresh(() => service.drain(view.key)));
   pot.querySelector('.pot-actions').append(boil, drain);
   $('pots').append(pot);
-  pots[key] = { pot, boil, drain, meter: pot.querySelector('i') };
+  Object.assign(view, { pot, boil, drain, meter: pot.querySelector('i'), name: pot.querySelector('b') });
+  if (name) nameNoodlePot(view, name);
+  return view;
 }
+
+function nameNoodlePot(view, name) {
+  setText(view.name, name);
+  view.boil.setAttribute('aria-label', name + 'を茹でる');
+  view.drain.setAttribute('aria-label', name + 'を盛る');
+}
+for (const [key, name] of Object.entries(NOODLES)) pots[key] = makePot({ key }, name + 'そば');
+// 仕入れガチャで限定そばを引いた日だけ出る、3つ目の釜。
+const limitedPot = makePot({ key: null });
+limitedPot.pot.classList.add('limited-pot');
+limitedPot.pot.hidden = true;
 
 function addIngredient(parent, label, group, key) {
   const control = button(label, withShopRefresh(() => service.ingredient(group, key)), { className: 'ingredient-label' });
@@ -472,9 +495,28 @@ function addIngredient(parent, label, group, key) {
     control.append(count);
   }
   $(parent).append(control);
-  ingredients.push({ control, count, group, key });
+  const entry = { control, count, group, key };
+  ingredients.push(entry);
+  return entry;
 }
 for (const [key, name] of Object.entries(DASHI)) addIngredient('dashi', name, 'dashi', key);
+// 仕入れガチャの限定だし・限定の具のボタン。限定がある日だけ、どちらか1つを出す。
+const limitedButtons = {
+  dashi: addIngredient('dashi', '', 'dashi', null),
+  topping: addIngredient('toppings', '', 'topping', null)
+};
+for (const entry of Object.values(limitedButtons)) {
+  entry.control.onclick = withShopRefresh(() => service.ingredient(entry.group, entry.key));
+  entry.control.classList.add('limited-pick');
+  entry.control.hidden = true;
+  entry.label = document.createElement('span');
+  entry.control.prepend(entry.label);
+  if (!entry.count) {
+    entry.count = document.createElement('small');
+    entry.count.className = 'stock-count';
+    entry.control.append(entry.count);
+  }
+}
 for (const [key, dish] of Object.entries(MENU)) {
   if (!dish.topping) continue;
   addIngredient('toppings', dish.topping, 'topping', key);
@@ -503,15 +545,22 @@ function drawRecipe(view, order) {
     setText(view.escapeTime, '逃走まで ' + Math.ceil(order.escapeEnd - service.time) + '秒');
     return;
   }
-  const key = [order.noodle, order.dashi, order.menu, order.negi, order.chili].join('|');
+  const key = [order.noodle, order.dashi, order.menu, order.extra, order.negi, order.chili].join('|');
   if (view.recipeKey === key) return;
   view.recipeKey = key;
   const base = document.createElement('div');
   base.className = 'recipe-base';
-  base.append(recipeBadge('noodle', NOODLES[order.noodle] + '麺'), recipeBadge('dashi', DASHI[order.dashi] + 'だし'));
+  const limitedBadge = (kind, label, key) => {
+    const badge = recipeBadge(service.isLimited(key) ? 'limited' : kind, label);
+    if (service.isLimited(key)) badge.prepend(Object.assign(document.createElement('i'), { textContent: '限定' }));
+    return badge;
+  };
+  base.append(limitedBadge('noodle', noodleName(order.noodle).replace(/そば$/, '') + '麺', order.noodle),
+    limitedBadge('dashi', dashiName(order.dashi) + 'だし', order.dashi));
   const toppings = document.createElement('div');
   toppings.className = 'recipe-extras';
-  toppings.append(recipeBadge('topping', MENU[order.menu].topping || '具なし'));
+  if (order.menu !== 'plain' || !order.extra) toppings.append(recipeBadge('topping', MENU[order.menu].topping || '具なし'));
+  if (order.extra) toppings.append(limitedBadge('topping', toppingName(order.extra), order.extra));
   if (order.negi !== 'normal') toppings.append(recipeBadge('negi-' + order.negi, 'ネギ' + LEVEL[order.negi]));
   if (order.chili !== 'normal') toppings.append(recipeBadge('chili-' + order.chili, '唐辛子' + LEVEL[order.chili]));
   view.recipe.replaceChildren(base, toppings);
@@ -531,7 +580,7 @@ function drawSeats() {
     view.seat.dataset.route = order.route;
     showFace(view.portrait, order.person);
     setText(view.name, guest.name);
-    setText(view.order, order.escaping ? '食い逃げ中！' : MENU[order.menu].name + 'そば');
+    setText(view.order, order.escaping ? '食い逃げ中！' : order.dishName || MENU[order.menu].name + 'そば');
     drawRecipe(view, order);
     const route = ROUTES[order.route];
     setText(view.line, route.line);
@@ -555,7 +604,8 @@ function drawKitchen() {
     view.slot.classList.toggle('selected', index === service.selected);
     view.select.setAttribute('aria-pressed', String(index === service.selected));
     view.select.disabled = !available;
-    const contents = [NOODLES[bowl.noodle], DASHI[bowl.dashi], ...bowl.toppings.map(key => MENU[key].topping)].filter(Boolean);
+    const contents = [bowl.noodle && noodleName(bowl.noodle), bowl.dashi && dashiName(bowl.dashi),
+      ...bowl.toppings.map(toppingName)].filter(Boolean);
     const foodText = (bowl.isPerfectCooked ? '★ ' : '') + (contents.join('・') || '空');
     const bowlDescription = '丼 ' + (index + 1) + '、' + foodText +
       '、ネギ' + LEVEL[bowl.negiLevel] + '、唐辛子' + LEVEL[bowl.togarashiLevel];
@@ -570,20 +620,26 @@ function drawKitchen() {
     }
     view.discard.disabled = !available || bowl.empty;
   });
-  for (const [key, view] of Object.entries(pots)) {
-    const pot = service.pots[key];
-    view.boil.disabled = !available || pot.state !== 'idle' || !state.stock.noodle;
-    view.drain.disabled = !available || pot.progress < 70 || Boolean(service.bowl.noodle);
-    setText(view.drain, pot.perfect ? '今！ 盛る' : '盛る');
+  for (const view of [...Object.values(pots), limitedPot]) {
+    const pot = view.key && service.pots[view.key];
+    if (!pot) continue;
+    const stock = service.isLimited(view.key) ? service.limited.left : state.stock.noodle;
+    view.boil.disabled = !available || pot.state !== 'idle' || !stock;
+    view.drain.disabled = !available || pot.progress < EARLY_DRAIN || Boolean(service.bowl.noodle);
+    const early = pot.state === 'boiling' && pot.progress >= EARLY_DRAIN && pot.progress < 70;
+    setText(view.drain, pot.perfect ? '今！ 盛る' : early ? 'まだ早い' : '盛る');
     view.pot.classList.toggle('just', pot.perfect);
+    view.pot.classList.toggle('early', early);
     view.meter.style.width = pot.progress + '%';
   }
+  if (service.limitedKind === 'noodle') setText($('noodle-stock'), 'そば ' + state.stock.noodle + '食・限定 ' + service.limited.left + '食');
   for (const { control, count, group, key } of ingredients) {
+    if (!key) continue;
     control.disabled = !available;
     const topping = group === 'topping';
     control.setAttribute('aria-pressed', String(topping ? service.bowl.toppings.includes(key) : service.bowl[group] === key));
     if (count) {
-      const remaining = state.stock[key];
+      const remaining = service.isLimited(key) ? service.limited.left : state.stock[key];
       setText(count, '残り' + remaining);
       count.dataset.stock = remaining === 0 ? 'empty' : remaining === 1 ? 'low' : 'normal';
     }
@@ -600,13 +656,34 @@ function drawRefill() {
     if (workPopup.open) workPopup.close();
     return;
   }
-  setText($('work-title'), STOCK_NAMES[refill.key] + 'を補充中…');
+  const frying = refill.bowl !== undefined;
+  setText($('work-title'), STOCK_NAMES[refill.key] + (frying ? 'を揚げ中…' : 'を補充中…'));
+  setText($('work-note'), (frying ? '揚げている' : '補充') + '間も電車は発車します。');
   setText($('work-seconds'), (Math.ceil(refill.left * 10) / 10).toFixed(1) + '秒');
   if (!workPopup.open) workPopup.showModal();
 }
 
+function configureLimited() {
+  const key = service.limited?.key || null;
+  const kind = service.limitedKind;
+  limitedPot.key = kind === 'noodle' ? key : null;
+  limitedPot.pot.hidden = kind !== 'noodle';
+  $('pots').classList.toggle('has-limited', kind === 'noodle');
+  if (kind === 'noodle') nameNoodlePot(limitedPot, '限定 ' + LIMITED_ITEMS[key].name);
+  for (const [group, entry] of Object.entries(limitedButtons)) {
+    entry.key = kind === group ? key : null;
+    entry.control.hidden = kind !== group;
+    entry.control.dataset.item = entry.key || '';
+    if (entry.key) setText(entry.label, '限定 ' + (group === 'dashi' ? dashiName(key) : toppingName(key)));
+  }
+  $('dashi').classList.toggle('has-limited', kind === 'dashi');
+  $('toppings').classList.toggle('has-limited', kind === 'topping');
+  $('inventory').classList.toggle('has-limited', kind === 'topping');
+}
+
 function startShift() {
   service = practice ? new PracticeService(state) : new Service(state);
+  configureLimited();
   showScreen('shop');
   service.tick(0);
   refreshShop();
@@ -640,7 +717,7 @@ function nextPracticeStep(order) {
   }
   if (!bowl.dashi) return [DASHI[order.dashi] + 'だしを、選んだ丼に入れます。', ingredient('dashi', order.dashi)];
   if (!bowl.noodle) {
-    if (pot.progress < 70) return ['釜の目盛りが緑になるまで待ちます。', controls.pot];
+    if (pot.progress < 70) return ['釜の目盛りが緑になるまで待ちます。赤で盛ると麺が硬く、茹で直しです。', controls.pot];
     return ['「盛る」を押して麺を丼へ。緑の間ならジャスト湯切り。', controls.drain];
   }
   if (order.menu !== 'plain' && !bowl.toppings.length) {
@@ -800,7 +877,49 @@ function specialReport() {
   $('special-title').textContent = achievement.title;
   $('special-effect').textContent = achievement.effect;
 }
-$('special-next').onclick = advanceDay;
+$('special-next').onclick = openGacha;
+
+function gachaItemDetail(key) {
+  const item = LIMITED_ITEMS[key];
+  return GACHA.kindNames[item.kind] + '・明日だけ' + GACHA.servings + '食分・1杯＋' + GACHA.bonus[item.rarity] + '円';
+}
+
+function openGacha() {
+  state.phase = 'gacha';
+  save();
+  showScreen('gacha');
+  const pulled = Boolean(state.gachaPull);
+  $('gacha-box').hidden = pulled;
+  $('gacha-box').disabled = false;
+  $('gacha-box').classList.remove('opening');
+  $('gacha-result').hidden = !pulled;
+  $('gacha-next').hidden = !pulled;
+  if (pulled) showGachaResult();
+}
+
+function showGachaResult() {
+  const item = LIMITED_ITEMS[state.gachaPull];
+  $('gacha-result').dataset.rarity = item.rarity;
+  $('gacha-rarity').textContent = GACHA.rarityNames[item.rarity];
+  $('gacha-name').textContent = item.name;
+  $('gacha-detail').textContent = gachaItemDetail(state.gachaPull);
+  $('gacha-result').hidden = false;
+  $('gacha-next').hidden = false;
+}
+
+$('gacha-box').onclick = () => {
+  if (state.gachaPull) return;
+  $('gacha-box').disabled = true;
+  $('gacha-box').classList.add('opening');
+  state.gachaPull = drawGacha(state.seed);
+  save();
+  shopAudio.play(LIMITED_ITEMS[state.gachaPull].rarity === 'normal' ? 'refill' : 'clear');
+  setTimeout(() => {
+    $('gacha-box').hidden = true;
+    showGachaResult();
+  }, 900);
+};
+$('gacha-next').onclick = advanceDay;
 
 function dailyReport() {
   const total = state.total + state.sales;
@@ -812,13 +931,13 @@ function dailyReport() {
     ['ランキング用スコア', Math.max(1, 10000 - state.day) * 100000 + Math.min(99999, total)]);
   report('営業日報 ／ ' + state.day + '日目', clear ? 'ステージ1 クリア！' : '本日の暖簾をしまう',
     clear ? 'ステージ2へつづく' : '目標まで、あと' + yen(GOAL - total) + '。', rows,
-    clear ? 'タイトルへ →' : state.specialResult ? '閉店後のお知らせへ →' : '翌日の仕込みへ →', () => {
+    clear ? 'タイトルへ →' : state.specialResult ? '閉店後のお知らせへ →' : '仕入れガチャへ →', () => {
       if (clear) return title();
       if (state.specialResult) {
         state.phase = 'special-result';
         save();
         specialReport();
-      } else advanceDay();
+      } else openGacha();
     });
 }
 
@@ -839,9 +958,31 @@ function boundary() {
       ['累計売上', yen(state.total + state.sales)]], next + 'の営業を始める →', startShift);
 }
 
+// 結果の吹き出し。同じ席（または中央）の古い吹き出しは置き換える。
+function showToast({ text, sub = '', seat, kind = 'info' }) {
+  const place = seat === undefined ? 'center' : String(seat);
+  $('seats').querySelector('.toast[data-place="' + place + '"]')?.remove();
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.dataset.place = place;
+  toast.dataset.kind = kind;
+  toast.setAttribute('aria-hidden', 'true');
+  const main = document.createElement('b');
+  main.textContent = text;
+  toast.append(main);
+  if (sub) {
+    const detail = document.createElement('small');
+    detail.textContent = sub;
+    toast.append(detail);
+  }
+  $('seats').append(toast);
+  setTimeout(() => toast.remove(), 1700);
+}
+
 function refreshShop() {
   if (currentScreen !== 'shop') return;
   for (const cue of new Set(service.audioCues.splice(0))) shopAudio.play(cue);
+  for (const toast of service.toasts.splice(0)) showToast(toast);
   const card = service.card;
   if (state.phase === 'clear' && !card) {
     save();
@@ -896,6 +1037,7 @@ $('resume').onclick = () => {
   if (state.phase === 'prep') newPrep();
   else if (state.phase === 'shift') startShift();
   else if (state.phase === 'special-result') specialReport();
+  else if (state.phase === 'gacha') openGacha();
   else dailyReport();
 };
 
