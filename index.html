@@ -47,11 +47,12 @@
     <div id="morning-workspace">
       <div id="knead-workspace">
         <p>生地の周りを指でくるくる。緑の速さを保とう。</p>
+        <!-- 指で隠れないよう、速さのバーは円の上に置く -->
+        <div class="scale"><span>遅い</span><b>適正</b><span>速い</span></div>
+        <div class="speed"><i id="speed-marker"></i></div>
         <div id="knead-pad" aria-label="生地を中心に円を描く仕込み台">
           <div class="orbit"></div><div id="dough"></div><span class="orbit-arrow" aria-hidden="true">↻</span>
         </div>
-        <div class="speed"><i id="speed-marker"></i></div>
-        <div class="scale"><span>遅い</span><b>適正</b><span>速い</span></div>
         <output id="prep-status">触れて回すと開始・6秒間</output>
       </div>
     </div>

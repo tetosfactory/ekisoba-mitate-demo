@@ -156,7 +156,7 @@ function title() {
   $('resume').hidden = $('save-info').hidden = !saved;
   if (!saved) return;
   const location = {
-    clear: 'ステージ1 クリア', summary: '営業の締め', prep: '朝の仕込み',
+    clear: '第1ステージ クリア', summary: '営業の締め', prep: '朝の仕込み',
     'special-result': '閉店後のお知らせ', gacha: '仕入れガチャ', shift: SHIFTS[saved.shift].name + 'の営業'
   }[saved.phase];
   $('resume').textContent = saved.phase === 'clear' ? '達成記録を見る' : 'つづきから';
@@ -414,7 +414,7 @@ for (let index = 0; index < 3; index++) {
         <div class="portrait" aria-hidden="true"></div>
         <div class="guest-details"><b class="seat-name"></b><div class="route-tag"><span></span><i>・</i><span></span></div></div>
       </div>
-      <p class="seat-quote"></p>
+      <p class="seat-quote"><span class="special-tag" hidden></span><span class="quote-text"></span></p>
     </div>`;
   seat.querySelector('.vacant').textContent = (index + 1) + '番席　空席';
   const customer = seat.querySelector('.customer');
@@ -437,7 +437,7 @@ for (let index = 0; index < 3; index++) {
     escapeTime: seat.querySelector('.escape-time'), recipeKey: '',
     portrait: seat.querySelector('.portrait'), name: seat.querySelector('.seat-name'),
     line: seat.querySelector('.route-tag span:first-child'), destination: seat.querySelector('.route-tag span:last-child'),
-    quote: seat.querySelector('.seat-quote') });
+    quote: seat.querySelector('.quote-text'), specialTag: seat.querySelector('.special-tag') });
 
   const slot = document.createElement('div');
   slot.className = 'bowl-slot';
@@ -552,9 +552,16 @@ function drawRecipe(view, order) {
     setText(view.escapeTime, '逃走まで ' + Math.ceil(order.escapeEnd - service.time) + '秒');
     return;
   }
-  const key = [order.noodle, order.dashi, order.menu, order.extra, order.negi, order.chili].join('|');
+  const key = [order.noodle, order.dashi, order.menu, order.extra, order.negi, order.chili, order.usual].join('|');
   if (view.recipeKey === key) return;
   view.recipeKey = key;
+  if (order.usual) {
+    // 常連の「いつもの」は料理名だけ。中身は覚えておいて作る。
+    const hidden = recipeBadge('usual', '？ 中身はいつもの');
+    view.recipe.replaceChildren(Object.assign(document.createElement('div'), { className: 'recipe-base' }));
+    view.recipe.firstChild.append(hidden);
+    return;
+  }
   const base = document.createElement('div');
   base.className = 'recipe-base';
   const limitedBadge = (kind, label, key) => {
@@ -567,9 +574,10 @@ function drawRecipe(view, order) {
   const toppings = document.createElement('div');
   toppings.className = 'recipe-extras';
   if (order.menu !== 'plain' || !order.extra) toppings.append(recipeBadge('topping', MENU[order.menu].topping || '具なし'));
-  if (order.extra) toppings.append(limitedBadge('topping', toppingName(order.extra), order.extra));
+  // 限定の具（2つ目の具）は札に足さず、お客さんの台詞欄の「限定」札で知らせる。
   if (order.negi !== 'normal') toppings.append(recipeBadge('negi-' + order.negi, 'ネギ' + LEVEL[order.negi]));
   if (order.chili !== 'normal') toppings.append(recipeBadge('chili-' + order.chili, '唐辛子' + LEVEL[order.chili]));
+  toppings.classList.toggle('tight', toppings.childElementCount >= 3);
   view.recipe.replaceChildren(base, toppings);
 }
 
@@ -599,6 +607,9 @@ function drawSeats() {
     const route = ROUTES[order.route];
     setText(view.line, route.line);
     setText(view.destination, route.destination + '行き');
+    const special = order.limited && !order.escaping ? LIMITED_ITEMS[order.limited] : null;
+    view.specialTag.hidden = !special;
+    if (special) setText(view.specialTag, '★限定 ' + special.name + (special.kind === 'topping' ? 'のせ' : ''));
     setText(view.quote, '「' + (order.escaping ? 'ごちそうさん！' :
       order.quote || (order.usual ? 'いつもの、お願い！' : guest.hello)) + '」');
     setText(view.action, order.escaping ? 'お会計！ ' + order.clicks + '/5' : 'へいお待ち！');
@@ -949,7 +960,7 @@ function dailyReport() {
     ['店の称号', rankBadge(state.rep)], ['累計売上', yen(total)]];
   if (clear) rows.push(['達成日数', state.day + '日'],
     ['ランキング用スコア', Math.max(1, 10000 - state.day) * 100000 + Math.min(99999, total)]);
-  report('営業日報 ／ ' + state.day + '日目', clear ? 'ステージ1 クリア！' : '本日の暖簾をしまう',
+  report('営業日報 ／ ' + state.day + '日目', clear ? '第1ステージ クリア！' : '本日の暖簾をしまう',
     clear ? 'ステージ2へつづく' : '目標まで、あと' + yen(GOAL - total) + '。', rows,
     clear ? 'タイトルへ →' : state.specialResult ? '閉店後のお知らせへ →' : '仕入れガチャへ →', () => {
       if (clear) return title();
@@ -1029,7 +1040,7 @@ function refreshShop() {
   for (const cue of new Set(service.audioCues.splice(0))) shopAudio.play(cue);
   for (const toast of service.toasts.splice(0)) showToast(toast);
   const card = service.card;
-  if (state.phase === 'clear' && !card && !service.seats.some(Boolean)) {
+  if (state.phase === 'clear' && !card && !service.seats.some(order => order?.leaving)) {
     save();
     dailyReport();
     return;

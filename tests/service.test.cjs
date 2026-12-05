@@ -574,3 +574,19 @@ test('limited days mark two seekers, never bosses, and the gourmet or master may
   assert.equal(service.seats[0].extra, 'sansai');
   vm.runInContext('GACHA.specialRate = .5', context);
 });
+
+test('reaching the goal with other guests still seated lets the served guest leave, then the stage is cleared', () => {
+  const service = open();
+  const served = guest(service, 'naoki', 0);
+  guest(service, 'misaki', 1);
+  cook(service, served);
+  service.s.total = GOAL - 100;
+  service.serve(0);
+  assert.equal(service.s.phase, 'clear');
+  assert.ok(service.seats[0].leaving);
+  service.tick(LEAVE_SECONDS);
+  // 画面はこの状態（席を立つ途中の客がいない）で「第1ステージ クリア」へ進む。
+  assert.equal(service.seats[0], null);
+  assert.ok(!service.seats.some(order => order?.leaving));
+  assert.ok(service.seats[1]);
+});
