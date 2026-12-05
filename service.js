@@ -54,7 +54,6 @@ const REFILLS = {
   tanuki: { label: '揚げ玉を補充', amount: 3, seconds: 2 },
   croquette: { label: 'コロッケを揚げる', amount: 3, seconds: 3 }
 };
-const TOPPING_TIMES = { tanuki: .3, egg: .45, croquette: .55, tempura: .65 };
 const GUESTS = {
   misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！' },
   naoki: { name: '駅員の直樹', image: '02-naoki', menu: 'plain', hello: '休憩中に、かけを一杯。', thanks: 'ごちそうさま。仕事に戻ります！', late: 'そろそろ持ち場に戻ります。' },
@@ -169,7 +168,7 @@ class Service {
     this.lastArrival = -Infinity;
     this.pots = { nihachi: new NoodlePot(), juwari: new NoodlePot() };
     for (const [key, data] of Object.entries(state.pots || {})) Object.assign(this.pots[key], data);
-    this.work = null;
+    this.refill = null;
     this.kneading = false;
     this.events = [];
     this.audioCues = [];
@@ -180,10 +179,10 @@ class Service {
   get bowl() { return this.bowls[this.selected]; }
   get card() { return this.events[0]; }
   get playable() { return this.s.phase === 'shift' && (!this.card || this.kneading); }
-  get handsFree() { return this.playable && !this.work && !this.kneading; }
+  get handsFree() { return this.playable && !this.refill && !this.kneading; }
   get finished() {
     return !this.queue.some(entry => this.s.rep >= (entry.minRep || 0)) &&
-      !this.seats.some(Boolean) && !this.work && !this.kneading && !this.card;
+      !this.seats.some(Boolean) && !this.refill && !this.kneading && !this.card;
   }
 
   notify(line) { this.line = line; }
@@ -273,11 +272,10 @@ class Service {
     } else if (group === 'topping') {
       if (bowl.toppings.includes(key)) return;
       if (!this.s.stock[key]) return this.notify('具材が売り切れです。下の補充ボタンを使えます。');
-      this.work = { type: 'topping', key, bowl, left: TOPPING_TIMES[key] };
-      return;
+      this.s.stock[key]--;
+      bowl.toppings.push(key);
     } else {
-      this.work = { type: 'spice', group, key, bowl, left: .25 };
-      return;
+      bowl[group] = bowl[group] === key ? 'normal' : key;
     }
     this.audioCues.push('place');
   }
@@ -299,7 +297,7 @@ class Service {
 
   startRefill(key) {
     if (!this.handsFree || !Object.hasOwn(REFILLS, key)) return;
-    this.work = { type: 'refill', key, left: REFILLS[key].seconds };
+    this.refill = { key, left: REFILLS[key].seconds };
     this.notify(REFILLS[key].label + '間も、発車の時計は進みます。');
   }
 
@@ -317,22 +315,6 @@ class Service {
     this.s.stock.noodle += result.refill;
     this.audioCues.push('refill');
     this.notify(result.name + '！ そばを' + result.refill + '食仕込みました。');
-  }
-
-  finishWork() {
-    const { type, key, group, bowl } = this.work;
-    this.work = null;
-    if (type === 'refill') {
-      this.s.stock[key] += REFILLS[key].amount;
-      this.audioCues.push('refill');
-      this.notify(REFILLS[key].label + '作業が完了しました。');
-      return;
-    }
-    if (type === 'topping') {
-      this.s.stock[key]--;
-      bowl.toppings.push(key);
-    } else bowl[group] = bowl[group] === key ? 'normal' : key;
-    this.audioCues.push('place');
   }
 
   pay(order, price, reason, quote = GUESTS[order.person].thanks) {
@@ -448,18 +430,17 @@ class Service {
 
   tick(dt) {
     if (!this.playable) return;
-    if (this.work && this.work.type !== 'refill') {
-      const spent = Math.min(dt, this.work.left);
-      this.work.left -= spent;
-      if (!this.work.left) this.finishWork();
-      dt -= spent;
-      if (dt === 0) return;
-    }
     const before = this.time;
     this.time += dt;
     if (this.departures.some(train => before < train.end && train.end <= this.time)) this.audioCues.push('departure');
     for (const pot of Object.values(this.pots)) pot.advance(dt, QUALITY[this.s.quality].boil);
-    if (this.work?.type === 'refill' && (this.work.left -= dt) <= 0) this.finishWork();
+    if (this.refill && (this.refill.left -= dt) <= 0) {
+      const { key } = this.refill;
+      this.s.stock[key] += REFILLS[key].amount;
+      this.refill = null;
+      this.audioCues.push('refill');
+      this.notify(REFILLS[key].label + '作業が完了しました。');
+    }
     const boarding = [];
     for (const order of this.seats) {
       if (!order) continue;

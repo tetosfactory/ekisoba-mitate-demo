@@ -37,7 +37,7 @@ button:disabled { opacity: .59; cursor: default; }
 button[aria-pressed="true"] { background: #e0edda; border-color: var(--ink); }
 button.primary { background: var(--red); color: var(--paper); border-color: #812f20; min-height: 44px; }
 button.primary:hover:enabled { background: #873222; }
-.mast { background: var(--ink); color: var(--paper); border-bottom: 3px solid #ba9556; }
+.mast { background: var(--ink); color: var(--paper); border-bottom: 3px solid #ba9556; padding-top: env(safe-area-inset-top); }
 .mast-inner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   width: min(100% - 16px, 710px); min-height: 43px; margin: auto;
@@ -222,6 +222,16 @@ legend { font-weight: 700; font-size: .82rem; padding: 0 0 5px; }
 .picks { flex: 1; }
 .picks button { flex: 1; min-width: 0; padding: 2px; font-size: .72rem; }
 .picks small { display: block; font-size: .60rem; }
+.topping-station .picks, .refill-station .picks {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0;
+}
+.refill-station .picks small { white-space: nowrap; }
+.picks .stock-count {
+  width: fit-content; margin: 1px auto 0; padding: 0 3px; border-radius: 3px;
+  background: #e6f1ef; color: #23565b; font-weight: 800; white-space: nowrap;
+}
+.picks .stock-count[data-stock="low"] { background: #fae6b9; color: #774306; }
+.picks .stock-count[data-stock="empty"] { background: #f8deda; color: #932e27; }
 .shop-rank {
   display: inline-block; vertical-align: baseline; padding: 1px 5px; border-radius: 4px;
   font-size: .64rem; font-weight: 800; line-height: 1.2; white-space: nowrap;
@@ -376,10 +386,14 @@ dialog::backdrop { background: #183535bc; }
 @media (max-width: 519px) and (max-height: 800px) and (orientation: portrait) {
   #shop { --guest-size: clamp(34px, 6.5dvh, 45px); --touch-size: 26px; }
   .kitchen { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .plating-station, .boiling-station, .refill-station { grid-column: 1 / -1; }
-  .broth-station, .topping-station { flex-direction: column; align-items: stretch; gap: 2px; }
-  .broth-station h3, .topping-station h3 { flex: none; font-size: .68rem; line-height: 1; }
-  .broth-station .picks button, .topping-station .picks button { font-size: .64rem; }
+  .plating-station, .boiling-station { grid-column: 1 / -1; }
+  .broth-station { grid-row: span 2; justify-content: center; }
+  .broth-station .picks { flex: none; }
+  .broth-station, .topping-station, .refill-station { flex-direction: column; align-items: stretch; gap: 2px; }
+  .broth-station h3, .topping-station h3, .refill-station h3 { flex: none; font-size: .68rem; line-height: 1; }
+  .broth-station .picks button, .topping-station .picks button, .refill-station .picks button { font-size: .64rem; }
+  .topping-station, .refill-station { padding-block: 2px; }
+  .refill-station .picks small { font-size: .51rem; }
   .bowl-select { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); align-items: center; }
   .bowl-art { grid-row: span 2; width: 100%; }
   .bowl-select b { padding-top: 2px; }

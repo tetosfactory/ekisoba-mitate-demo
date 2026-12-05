@@ -45,7 +45,7 @@ button:disabled { opacity: .59; cursor: default; }
 button[aria-pressed="true"] { background: #e0edda; border-color: var(--ink); }
 button.primary { background: var(--red); color: var(--paper); border-color: #812f20; min-height: 44px; }
 button.primary:hover:enabled { background: #873222; }
-.mast { background: var(--ink); color: var(--paper); border-bottom: 3px solid #ba9556; }
+.mast { background: var(--ink); color: var(--paper); border-bottom: 3px solid #ba9556; padding-top: env(safe-area-inset-top); }
 .mast-inner {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   width: min(100% - 16px, 710px); min-height: 43px; margin: auto;
@@ -230,6 +230,16 @@ legend { font-weight: 700; font-size: .82rem; padding: 0 0 5px; }
 .picks { flex: 1; }
 .picks button { flex: 1; min-width: 0; padding: 2px; font-size: .72rem; }
 .picks small { display: block; font-size: .60rem; }
+.topping-station .picks, .refill-station .picks {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0;
+}
+.refill-station .picks small { white-space: nowrap; }
+.picks .stock-count {
+  width: fit-content; margin: 1px auto 0; padding: 0 3px; border-radius: 3px;
+  background: #e6f1ef; color: #23565b; font-weight: 800; white-space: nowrap;
+}
+.picks .stock-count[data-stock="low"] { background: #fae6b9; color: #774306; }
+.picks .stock-count[data-stock="empty"] { background: #f8deda; color: #932e27; }
 .shop-rank {
   display: inline-block; vertical-align: baseline; padding: 1px 5px; border-radius: 4px;
   font-size: .64rem; font-weight: 800; line-height: 1.2; white-space: nowrap;
@@ -384,10 +394,14 @@ dialog::backdrop { background: #183535bc; }
 @media (max-width: 519px) and (max-height: 800px) and (orientation: portrait) {
   #shop { --guest-size: clamp(34px, 6.5dvh, 45px); --touch-size: 26px; }
   .kitchen { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .plating-station, .boiling-station, .refill-station { grid-column: 1 / -1; }
-  .broth-station, .topping-station { flex-direction: column; align-items: stretch; gap: 2px; }
-  .broth-station h3, .topping-station h3 { flex: none; font-size: .68rem; line-height: 1; }
-  .broth-station .picks button, .topping-station .picks button { font-size: .64rem; }
+  .plating-station, .boiling-station { grid-column: 1 / -1; }
+  .broth-station { grid-row: span 2; justify-content: center; }
+  .broth-station .picks { flex: none; }
+  .broth-station, .topping-station, .refill-station { flex-direction: column; align-items: stretch; gap: 2px; }
+  .broth-station h3, .topping-station h3, .refill-station h3 { flex: none; font-size: .68rem; line-height: 1; }
+  .broth-station .picks button, .topping-station .picks button, .refill-station .picks button { font-size: .64rem; }
+  .topping-station, .refill-station { padding-block: 2px; }
+  .refill-station .picks small { font-size: .51rem; }
   .bowl-select { display: grid; grid-template-columns: minmax(0, 44%) minmax(0, 1fr); align-items: center; }
   .bowl-art { grid-row: span 2; width: 100%; }
   .bowl-select b { padding-top: 2px; }
@@ -475,8 +489,8 @@ dialog::backdrop { background: #183535bc; }
       <section class="station cook-row topping-station" aria-labelledby="topping-heading">
         <h3 id="topping-heading">具</h3><div id="toppings" class="picks"></div>
       </section>
-      <section class="station refill-station" aria-labelledby="refill-heading">
-        <div class="cook-row"><h3 id="refill-heading">補充</h3><div id="inventory" class="picks"></div></div>
+      <section class="station cook-row refill-station" aria-labelledby="refill-heading">
+        <h3 id="refill-heading">補充</h3><div id="inventory" class="picks"></div>
       </section>
     </section>
   </section>
@@ -508,7 +522,7 @@ dialog::backdrop { background: #183535bc; }
 <dialog id="work-popup" aria-labelledby="work-title">
   <div class="dialog-in">
     <h2 id="work-title"></h2><span id="work-seconds"></span>
-    <p id="work-note"></p>
+    <p id="work-note">補充中も電車は発車します。</p>
   </div>
 </dialog>
 <script>
@@ -907,7 +921,6 @@ const REFILLS = {
   tanuki: { label: '揚げ玉を補充', amount: 3, seconds: 2 },
   croquette: { label: 'コロッケを揚げる', amount: 3, seconds: 3 }
 };
-const TOPPING_TIMES = { tanuki: .3, egg: .45, croquette: .55, tempura: .65 };
 const GUESTS = {
   misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！' },
   naoki: { name: '駅員の直樹', image: '02-naoki', menu: 'plain', hello: '休憩中に、かけを一杯。', thanks: 'ごちそうさま。仕事に戻ります！', late: 'そろそろ持ち場に戻ります。' },
@@ -1022,7 +1035,7 @@ class Service {
     this.lastArrival = -Infinity;
     this.pots = { nihachi: new NoodlePot(), juwari: new NoodlePot() };
     for (const [key, data] of Object.entries(state.pots || {})) Object.assign(this.pots[key], data);
-    this.work = null;
+    this.refill = null;
     this.kneading = false;
     this.events = [];
     this.audioCues = [];
@@ -1033,10 +1046,10 @@ class Service {
   get bowl() { return this.bowls[this.selected]; }
   get card() { return this.events[0]; }
   get playable() { return this.s.phase === 'shift' && (!this.card || this.kneading); }
-  get handsFree() { return this.playable && !this.work && !this.kneading; }
+  get handsFree() { return this.playable && !this.refill && !this.kneading; }
   get finished() {
     return !this.queue.some(entry => this.s.rep >= (entry.minRep || 0)) &&
-      !this.seats.some(Boolean) && !this.work && !this.kneading && !this.card;
+      !this.seats.some(Boolean) && !this.refill && !this.kneading && !this.card;
   }
 
   notify(line) { this.line = line; }
@@ -1126,11 +1139,10 @@ class Service {
     } else if (group === 'topping') {
       if (bowl.toppings.includes(key)) return;
       if (!this.s.stock[key]) return this.notify('具材が売り切れです。下の補充ボタンを使えます。');
-      this.work = { type: 'topping', key, bowl, left: TOPPING_TIMES[key] };
-      return;
+      this.s.stock[key]--;
+      bowl.toppings.push(key);
     } else {
-      this.work = { type: 'spice', group, key, bowl, left: .25 };
-      return;
+      bowl[group] = bowl[group] === key ? 'normal' : key;
     }
     this.audioCues.push('place');
   }
@@ -1152,7 +1164,7 @@ class Service {
 
   startRefill(key) {
     if (!this.handsFree || !Object.hasOwn(REFILLS, key)) return;
-    this.work = { type: 'refill', key, left: REFILLS[key].seconds };
+    this.refill = { key, left: REFILLS[key].seconds };
     this.notify(REFILLS[key].label + '間も、発車の時計は進みます。');
   }
 
@@ -1170,22 +1182,6 @@ class Service {
     this.s.stock.noodle += result.refill;
     this.audioCues.push('refill');
     this.notify(result.name + '！ そばを' + result.refill + '食仕込みました。');
-  }
-
-  finishWork() {
-    const { type, key, group, bowl } = this.work;
-    this.work = null;
-    if (type === 'refill') {
-      this.s.stock[key] += REFILLS[key].amount;
-      this.audioCues.push('refill');
-      this.notify(REFILLS[key].label + '作業が完了しました。');
-      return;
-    }
-    if (type === 'topping') {
-      this.s.stock[key]--;
-      bowl.toppings.push(key);
-    } else bowl[group] = bowl[group] === key ? 'normal' : key;
-    this.audioCues.push('place');
   }
 
   pay(order, price, reason, quote = GUESTS[order.person].thanks) {
@@ -1301,18 +1297,17 @@ class Service {
 
   tick(dt) {
     if (!this.playable) return;
-    if (this.work && this.work.type !== 'refill') {
-      const spent = Math.min(dt, this.work.left);
-      this.work.left -= spent;
-      if (!this.work.left) this.finishWork();
-      dt -= spent;
-      if (dt === 0) return;
-    }
     const before = this.time;
     this.time += dt;
     if (this.departures.some(train => before < train.end && train.end <= this.time)) this.audioCues.push('departure');
     for (const pot of Object.values(this.pots)) pot.advance(dt, QUALITY[this.s.quality].boil);
-    if (this.work?.type === 'refill' && (this.work.left -= dt) <= 0) this.finishWork();
+    if (this.refill && (this.refill.left -= dt) <= 0) {
+      const { key } = this.refill;
+      this.s.stock[key] += REFILLS[key].amount;
+      this.refill = null;
+      this.audioCues.push('refill');
+      this.notify(REFILLS[key].label + '作業が完了しました。');
+    }
     const boarding = [];
     for (const order of this.seats) {
       if (!order) continue;
@@ -1345,6 +1340,8 @@ const shopAudio = new ShopAudio();
 const yen = value => value.toLocaleString('ja-JP') + '円';
 const SAVE = 'eki-soba-mitate-stage1-v1';
 const KNEAD_SECONDS = 6;
+const KNEAD_SAMPLE_SECONDS = .15;
+const KNEAD_SMOOTH_SECONDS = .32;
 const URGENT_SECONDS = 8;
 const STOCK_NAMES = Object.fromEntries(Object.entries(REFILLS).map(([key]) => [key, MENU[key].topping]));
 const SCREENS = ['title', 'prep', 'shop', 'result', 'special-result'];
@@ -1416,6 +1413,20 @@ function showScreen(name) {
   previousTime = null;
   syncAudio();
   if (name === 'shop') schedulePortraitFit();
+}
+
+function enterFullscreen() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  const root = document.documentElement;
+  try {
+    if (root.requestFullscreen) {
+      root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    } else if (root.webkitRequestFullscreen) {
+      root.webkitRequestFullscreen();
+    }
+  } catch {
+    // Some browsers or embedded players suppress fullscreen. Gameplay can start either way.
+  }
 }
 
 function syncAudio() {
@@ -1520,7 +1531,7 @@ $('help').onclick = () => dialog('宵待駅 一番ホーム', '遊び方', [
   '発車案内の円が空になると、その便のお客さんが退店します。席と発車案内の路線名・行き先を見比べましょう。',
   '丼を選び、「茹でる」で麺を茹でます。緑の区間で「盛る」を押すとジャスト湯切り。だし・具・薬味を合わせ、提供先の席で「へいお待ち！」を押します。',
   '薬味は同じボタンをもう一度押すと普通に戻ります。無銭師が逃げたら、席の「お会計」を5回押しましょう。',
-  '具や薬味を載せる間は時計が止まり、補充や営業中のそば打ちをしている間は時計が進みます。',
+  '補充や営業中のそば打ちをしている間も、発車時計は進みます。',
   '評判が上がると客足が増えます。名物店になると、たまに特別なお客さんが来ます。',
   '累計売上' + yen(GOAL) + 'でクリア。朝・昼の終了時と閉店時に自動保存します。'
 ], 'わかった');
@@ -1552,7 +1563,10 @@ const popup = $('knead-popup');
 
 function resetKneading(workspace) {
   $(workspace).append($('knead-workspace'));
-  kneading = { elapsed: 0, good: 0, started: false, done: false, angle: null, travel: 0, speed: 0, rotation: 0, pointer: null };
+  kneading = {
+    elapsed: 0, good: 0, started: false, done: false, angle: null, rotation: 0, pointer: null,
+    sampleTime: 0, sampleAngle: 0, measuredSpeed: 0, speed: 0
+  };
   $('prep-status').textContent = '触れて回すと開始・' + KNEAD_SECONDS + '秒間';
   $('speed-marker').style.left = '0';
   $('dough').className = '';
@@ -1590,7 +1604,7 @@ pad.onpointermove = event => {
   if (angle !== null && kneading.angle !== null) {
     const difference = angle - kneading.angle;
     const delta = Math.atan2(Math.sin(difference), Math.cos(difference));
-    kneading.travel += delta;
+    kneading.sampleAngle += delta;
     kneading.rotation += delta;
   }
   kneading.angle = angle;
@@ -1601,7 +1615,6 @@ function releaseDough(event) {
   const id = kneading.pointer;
   kneading.pointer = null;
   kneading.angle = null;
-  kneading.travel = 0;
   if (pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
 }
 pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = releaseDough;
@@ -1609,9 +1622,14 @@ pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = releaseDough;
 function prepStep(elapsed) {
   if (!kneading?.started || kneading.done || elapsed <= 0) return;
   const dt = Math.min(elapsed, KNEAD_SECONDS - kneading.elapsed);
-  const sample = Math.abs(kneading.travel) / elapsed;
-  kneading.travel = 0;
-  kneading.speed += (sample - kneading.speed) * (1 - Math.exp(-dt * 7));
+  // Average pointer events over several frames before easing the displayed speed.
+  kneading.sampleTime += elapsed;
+  if (kneading.sampleTime >= KNEAD_SAMPLE_SECONDS) {
+    kneading.measuredSpeed = Math.min(18, Math.abs(kneading.sampleAngle) / kneading.sampleTime);
+    kneading.sampleTime = 0;
+    kneading.sampleAngle = 0;
+  }
+  kneading.speed += (kneading.measuredSpeed - kneading.speed) * (1 - Math.exp(-dt / KNEAD_SMOOTH_SECONDS));
   const [low, high] = kneadingRange(state);
   const speed = kneading.speed;
   const position = speed < low ? 28 * speed / low :
@@ -1764,17 +1782,25 @@ for (const [key, name] of Object.entries(NOODLES)) {
 function addIngredient(parent, label, group, key) {
   const control = button(label, withShopRefresh(() => service.ingredient(group, key)), { className: 'ingredient-label' });
   control.dataset.ingredient = group;
+  control.dataset.item = key;
+  let count;
+  if (group === 'topping') {
+    count = document.createElement('small');
+    count.className = 'stock-count';
+    control.append(count);
+  }
   $(parent).append(control);
-  ingredients.push({ control, label, group, key });
+  ingredients.push({ control, count, group, key });
 }
 for (const [key, name] of Object.entries(DASHI)) addIngredient('dashi', name, 'dashi', key);
-for (const [key, item] of Object.entries(MENU)) {
-  if (item.topping) addIngredient('toppings', item.topping, 'topping', key);
-}
-for (const [key, item] of Object.entries(REFILLS)) {
-  const control = button(STOCK_NAMES[key], withShopRefresh(() => service.startRefill(key)), { label: item.label });
+for (const [key, dish] of Object.entries(MENU)) {
+  if (!dish.topping) continue;
+  addIngredient('toppings', dish.topping, 'topping', key);
+  const refill = REFILLS[key];
+  const control = button(dish.topping, withShopRefresh(() => service.startRefill(key)), { label: refill.label });
+  control.dataset.item = key;
   const detail = document.createElement('small');
-  detail.textContent = '＋' + item.amount + ' / ' + item.seconds + '秒';
+  detail.textContent = '＋' + refill.amount + '・' + refill.seconds + '秒';
   control.append(detail);
   $('inventory').append(control);
   refillButtons.push(control);
@@ -1870,11 +1896,15 @@ function drawKitchen() {
     view.pot.classList.toggle('just', pot.perfect);
     view.meter.style.width = pot.progress + '%';
   }
-  for (const { control, label, group, key } of ingredients) {
+  for (const { control, count, group, key } of ingredients) {
     control.disabled = !available;
     const topping = group === 'topping';
     control.setAttribute('aria-pressed', String(topping ? service.bowl.toppings.includes(key) : service.bowl[group] === key));
-    if (topping) setText(control, label + ' ' + state.stock[key]);
+    if (count) {
+      const remaining = state.stock[key];
+      setText(count, '残り' + remaining);
+      count.dataset.stock = remaining === 0 ? 'empty' : remaining === 1 ? 'low' : 'normal';
+    }
   }
   for (const control of refillButtons) control.disabled = !available;
 }
@@ -1882,18 +1912,14 @@ function drawKitchen() {
 const workPopup = $('work-popup');
 workPopup.oncancel = event => event.preventDefault();
 
-function drawWork() {
-  const work = service.work;
-  if (!work) {
+function drawRefill() {
+  const refill = service.refill;
+  if (!refill) {
     if (workPopup.open) workPopup.close();
     return;
   }
-  const refill = work.type === 'refill';
-  const ingredient = work.type === 'spice' ? (work.group === 'negiLevel' ? 'ネギ' : '唐辛子') : STOCK_NAMES[work.key];
-  const title = refill ? ingredient + 'を補充中…' : work.type === 'topping' ? ingredient + 'を追加中…' : ingredient + 'を調整中…';
-  setText($('work-title'), title);
-  setText($('work-seconds'), (Math.ceil(work.left * 10) / 10).toFixed(1) + '秒');
-  setText($('work-note'), refill ? '補充中も電車は発車します。' : '盛り付け中は発車時計が止まります。');
+  setText($('work-title'), STOCK_NAMES[refill.key] + 'を補充中…');
+  setText($('work-seconds'), (Math.ceil(refill.left * 10) / 10).toFixed(1) + '秒');
   if (!workPopup.open) workPopup.showModal();
 }
 
@@ -1957,6 +1983,7 @@ function fitGuestPortraits() {
 
 if ('ResizeObserver' in window) new ResizeObserver(schedulePortraitFit).observe(shopLayout);
 window.addEventListener('resize', schedulePortraitFit);
+document.addEventListener('fullscreenchange', schedulePortraitFit);
 window.visualViewport?.addEventListener('resize', schedulePortraitFit);
 
 function report(label, heading, copy, rows, actionLabel, action) {
@@ -2062,7 +2089,7 @@ function refreshShop() {
   drawRoutes();
   drawSeats();
   drawKitchen();
-  drawWork();
+  drawRefill();
   if (card && !service.kneading && !modalAction) {
     if (state.phase === 'clear') save();
     const actionLabel = state.phase === 'clear' ? '営業結果へ →' : '営業に戻る →';
@@ -2080,6 +2107,7 @@ function refreshShop() {
 $('next').onclick = () => resultAction?.();
 $('start').onclick = () => {
   shopAudio.unlock();
+  enterFullscreen();
   state = freshDay(1, 0, chosenDifficulty);
   newPrep();
 };
@@ -2087,6 +2115,7 @@ $('resume').onclick = () => {
   shopAudio.unlock();
   state = load();
   if (!state) return title();
+  if (state.phase !== 'clear') enterFullscreen();
   if (state.phase === 'prep') newPrep();
   else if (state.phase === 'shift') startShift();
   else if (state.phase === 'special-result') specialReport();
@@ -2101,7 +2130,7 @@ function frame(now) {
     else {
       service.tick(dt);
       if (service.kneading) prepStep(dt);
-      if (now - lastPaint >= 70 || service.card || service.finished || (workPopup.open && !service.work)) {
+      if (now - lastPaint >= 70 || service.card || service.finished || (workPopup.open && !service.refill)) {
         lastPaint = now;
         refreshShop();
       }
