@@ -234,6 +234,7 @@ test('all twelve new guests can arrive, three have a usual order, and checkpoint
       const state = freshDay(day, 0, 'easy');
       beginDay(state, 1);
       state.shift = shift;
+      if (day > 1) state.regulars = ['misaki', 'yuto', 'saori'];
       const a = new Service(state), b = new Service(JSON.parse(JSON.stringify(state)));
       assert.deepEqual(a.queue, b.queue);
       assert.equal(a.wait, 10);
@@ -589,4 +590,36 @@ test('reaching the goal with other guests still seated lets the served guest lea
   assert.equal(service.seats[0], null);
   assert.ok(!service.seats.some(order => order?.leaving));
   assert.ok(service.seats[1]);
+});
+
+test('a regular says "the usual" only after being served once and announced as a regular', () => {
+  const service = open();
+  const first = guest(service, 'misaki');
+  assert.equal(first.usual, false);
+  cook(service, first);
+  service.serve(0);
+  assert.equal(service.card.kicker, '常連さん誕生');
+  assert.ok(service.card.paragraphs.at(-1).includes('月見そば（二八麺・かつおだし・生卵・ネギ抜き）'));
+  assert.equal(service.s.regulars.join(), 'misaki');
+  service.dismissCard();
+  service.tick(LEAVE_SECONDS);
+  // 同じ日のうちは announce されない別の客も、普通の注文のまま。
+  assert.equal(guest(service, 'yuto', 1).usual, false);
+  // 翌日、美咲は「いつもの」。まだ出していない悠斗は普通の注文。
+  const next = nextDay(service.s);
+  beginDay(next, 1);
+  const tomorrow = new Service(next);
+  tomorrow.addGuest({ person: 'misaki', route: 0 }, 0);
+  tomorrow.addGuest({ person: 'yuto', route: 1 }, 1);
+  assert.equal(tomorrow.seats[0].usual, true);
+  assert.equal(tomorrow.seats[1].usual, false);
+  // 2回目以降の提供では知らせは出ない。
+  cook(tomorrow, tomorrow.seats[0]);
+  tomorrow.serve(0);
+  assert.notEqual(tomorrow.card?.kicker, '常連さん誕生');
+  // 練習では知らせを出さない。
+  const practice = freshDay();
+  beginDay(practice, 1);
+  const tutorial = new PracticeService(practice);
+  assert.equal(tutorial.noRegularEvents, true);
 });

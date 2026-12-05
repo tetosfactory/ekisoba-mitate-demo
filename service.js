@@ -63,15 +63,15 @@ const EARLY_DRAIN = 60;
 // 提供や退店のあと、結果を席に出したままお客さんが残る秒数。
 const LEAVE_SECONDS = 0.8;
 const GUESTS = {
-  misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！' },
+  misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！', regularQuote: 'ここのそば、毎朝食べたいな。また来ますね！' },
   naoki: { name: '駅員の直樹', image: '02-naoki', menu: 'plain', hello: '休憩中に、かけを一杯。', thanks: 'ごちそうさま。仕事に戻ります！', late: 'そろそろ持ち場に戻ります。' },
   aoi: { name: '高校生の葵', image: '03-aoi', menu: 'tanuki', hello: 'たぬき、お願いします！', thanks: 'おいしかった！ また寄ります。', late: '乗り遅れちゃう！' },
   ryo: { name: '配達員の亮', image: '04-ryo', menu: 'tanuki', negi: 'mashi', hello: 'たぬきにネギ多めで頼みます！', thanks: 'よし、次の配達へ！', late: '次の配達が待ってる！' },
   makoto: { name: '写真家の真琴', image: '05-makoto', menu: 'tempura', noodle: 'juwari', hello: '天ぷらと十割、いい組み合わせですね。', thanks: 'この一杯、写真に撮っておけばよかった。', late: '次の撮影に向かわないと。' },
   nao: { name: '観光客の奈緒', image: '06-nao', menu: 'tempura', dashi: 'niboshi', hello: '乗り換えの前に、天ぷらそばを！', thanks: '旅先でいいお店を見つけました。', late: 'あっ、乗り換えの電車！' },
-  yuto: { name: '大学生の悠斗', image: '07-yuto', menu: 'croquette', regular: true, hello: 'コロッケそば、ください！', thanks: '次の授業もがんばれそう。', late: '講義に間に合わなくなる！' },
+  yuto: { name: '大学生の悠斗', image: '07-yuto', menu: 'croquette', regular: true, hello: 'コロッケそば、ください！', thanks: '次の授業もがんばれそう。', late: '講義に間に合わなくなる！', regularQuote: 'ここ、通学路の定番にします！' },
   akiko: { name: '添乗員の明子', image: '08-akiko', menu: 'plain', dashi: 'kombu', hello: '皆さんは先にホームへ。私はかけを。', thanks: 'ほっとしました。ありがとう。', late: '皆さん、出発しましょう！' },
-  saori: { name: '看護師の沙織', image: '09-saori', menu: 'plain', chili: 'mashi', regular: true, hello: 'かけを唐辛子増しでお願いします。', thanks: '今日の疲れがとれました。', late: '終電に乗らなきゃ。' },
+  saori: { name: '看護師の沙織', image: '09-saori', menu: 'plain', chili: 'mashi', regular: true, hello: 'かけを唐辛子増しでお願いします。', thanks: '今日の疲れがとれました。', late: '終電に乗らなきゃ。', regularQuote: '夜勤明けは、ここに寄ることにします。' },
   toru: { name: '整備士の徹', image: '10-toru', menu: 'croquette', hello: 'コロッケを一つのせてくれるかい？', thanks: '揚げたて、うまかったよ。', late: 'おっと、電車が出ちまう。' },
   tomoya: { name: '営業の智也', image: '11-tomoya', menu: 'egg', chili: 'nashi', hello: '唐辛子抜きの月見でお願いします。', thanks: 'これでゆっくり帰れます。', late: '帰りの便、これが最後か！' },
   chihiro: { name: '書店員の千尋', image: '12-chihiro', menu: 'tanuki', dashi: 'niboshi', hello: '煮干しだしのたぬき、ありますか？', thanks: '続きは電車で読もうっと。', late: 'あ、電車が来てたんだ。' },
@@ -100,7 +100,7 @@ function difficultyKey(key) {
 function freshDay(day = 1, total = 0, difficulty = 'normal') {
   return { version: 1, phase: 'prep', difficulty, day, total, shift: 0, quality: 1, stock: {},
     sales: 0, served: 0, missed: 0, rep: 25, seed: Math.floor(Math.random() * 0x7fffffff),
-    specialVisit: null, specialResult: null, todayBonus: null, rakugoRegular: false,
+    specialVisit: null, specialResult: null, todayBonus: null, rakugoRegular: false, regulars: [],
     limited: null, gachaPull: null };
 }
 
@@ -108,6 +108,7 @@ function nextDay(state) {
   const next = freshDay(state.day + 1, state.total + state.sales, state.difficulty);
   next.rep = state.rep;
   next.rakugoRegular = state.rakugoRegular || state.specialResult === 'rakugo';
+  next.regulars = [...(state.regulars || [])];
   next.todayBonus = state.specialResult === 'rakugo' ? null : state.specialResult;
   // 仕入れガチャの限定品は翌日1日だけ使え、余っても持ち越さない。
   next.limited = state.gachaPull ? { key: state.gachaPull, left: GACHA.servings } : null;
@@ -254,7 +255,7 @@ class Service {
       menu: guest.menu, dashi: guest.dashi || 'katsuo', noodle: guest.noodle || 'nihachi',
       negi: guest.negi || (entry.detailed ? 'nashi' : 'normal'),
       chili: guest.chili || (entry.detailed ? 'mashi' : 'normal'), clicks: 0, escaping: false,
-      usual: Boolean(entry.usual || (guest.regular && this.s.day > 1)) };
+      usual: Boolean(entry.usual || (guest.regular && this.isRegular(entry.person))) };
     // entry.limited は来店枠の印（'seek' / 'add'）。注文の limited には、実際に使う限定品の名前だけを入れる。
     order.limited = null;
     const specialPick = entry.special && ['gourmet', 'master'].includes(entry.person) &&
@@ -270,6 +271,23 @@ class Service {
       this.events.push({ order, face: guest.face, title: guest.name, kicker: '無銭師 来店',
         copy: guest.hello, sound: guest.arrivalCue });
     }
+  }
+
+  // 常連候補（美咲・悠斗・沙織）は、一度正しく出すと「常連になった！」の知らせが出て、次の来店から「いつもの」になる。
+  isRegular(person) { return (this.s.regulars || []).includes(person); }
+
+  welcomeRegular(order) {
+    const guest = GUESTS[order.person];
+    if (!guest.regular || order.usual || this.isRegular(order.person) || this.noRegularEvents) return;
+    this.s.regulars = [...(this.s.regulars || []), order.person];
+    const noodle = order.baseNoodle || order.noodle, dashi = order.baseDashi || order.dashi, menu = order.baseMenu || order.menu;
+    const recipe = [noodleName(noodle).replace(/そば$/, '') + '麺', dashiName(dashi) + 'だし', MENU[menu].topping || '具なし',
+      order.negi !== 'normal' ? 'ネギ' + LEVEL[order.negi] : '', order.chili !== 'normal' ? '唐辛子' + LEVEL[order.chili] : '']
+      .filter(Boolean).join('・');
+    this.events.push({ person: order.person, kicker: '常連さん誕生', title: guest.name + 'が常連になった！', variant: 'regular',
+      paragraphs: ['「' + guest.regularQuote + '」',
+        '次の来店からは「いつもの、お願い！」と注文します。注文札には中身が出ません。',
+        'いつもの＝' + MENU[menu].name + 'そば（' + recipe + '）。覚えておこう！'] });
   }
 
   hasNoodles(order) {
@@ -499,6 +517,7 @@ class Service {
     }
     const tip = this.s.todayBonus === 'gourmet' && !guest.boss ? 60 : 0;
     const limitedName = order.limited ? LIMITED_ITEMS[order.limited].name : '';
+    this.welcomeRegular(order);
     this.pay(order, price + bonus + extra + tip,
       '発車前 ＋50円' + (extra ? '・絶妙の湯切り' : '') +
         (tip ? '・チップ＋60円' : '') + (limitedName ? '・限定の' + limitedName : ''),

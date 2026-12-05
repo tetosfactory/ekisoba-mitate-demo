@@ -11,6 +11,8 @@ class PracticeService extends Service {
     this.queue = [];
     this.special = null;
     this.catAt = Infinity;
+    // 練習では「常連になった！」の知らせは出さない。
+    this.noRegularEvents = true;
     this.openPracticeOrder();
   }
 

@@ -1180,3 +1180,10 @@ button { box-shadow:0 2px 0 var(--ink); }
 #cut-board { -webkit-tap-highlight-color: transparent; }
 /* メモの札は小さく見せたまま、指で押せる範囲だけ広げる（写真の内側へ約40px） */
 .regular-memo-button::after { content: ''; position: absolute; inset: -10px -4px -2px -12px; }
+
+/* 常連さん誕生の知らせ（大きめの顔で） */
+#modal[data-variant="regular"] #event-face {
+  float:none; width:min(46vw, 166px); height:auto; aspect-ratio:1; margin:0 auto 10px; border:2px solid var(--gold); box-shadow:0 3px 12px #75502325; }
+#modal[data-variant="regular"] #modal-label { color:var(--red); font-weight:900; }
+#modal[data-variant="regular"] #modal-copy p:first-child { font:700 1.1rem/1.45 var(--serif); }
+#modal[data-variant="regular"] #modal-copy p:last-child { padding:6px 8px; border:2px dashed var(--gold); border-radius:8px; background:#fff8df; font-weight:800; }

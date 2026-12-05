@@ -63,6 +63,10 @@ function load() {
       data[key] = Object.hasOwn(SPECIAL_EVENTS, data[key]) ? data[key] : null;
     }
     data.rakugoRegular = data.rakugoRegular === true;
+    // 常連の記録がない古いセーブは、2日目以降なら3人とも常連になっている扱いにする。
+    const candidates = Object.keys(GUESTS).filter(key => GUESTS[key].regular);
+    data.regulars = Array.isArray(data.regulars) ? data.regulars.filter(key => candidates.includes(key)) :
+      data.day > 1 ? candidates : [];
     data.gachaPull = Object.hasOwn(LIMITED_ITEMS, data.gachaPull) ? data.gachaPull : null;
     data.limited = Object.hasOwn(LIMITED_ITEMS, data.limited?.key) && Number.isSafeInteger(data.limited.left) &&
       data.limited.left >= 0 ? { key: data.limited.key, left: data.limited.left } : null;
