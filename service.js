@@ -61,7 +61,7 @@ const FRY_SECONDS = { tempura: 1.5, croquette: 1.5 };
 // 「盛る」を押せる下限。ここからジャスト湯切りの手前までは早すぎで、麺を捨てて茹で直す。
 const EARLY_DRAIN = 60;
 // 提供や退店のあと、結果を席に出したままお客さんが残る秒数。
-const LEAVE_SECONDS = 1.6;
+const LEAVE_SECONDS = 0.8;
 const GUESTS = {
   misaki: { name: 'OLの美咲', image: '01-misaki', menu: 'egg', negi: 'nashi', regular: true, hello: '月見をひとつ、ネギ抜きで。', thanks: '朝からあったまる。行ってきます！', late: 'あっ、もう発車だ！' },
   naoki: { name: '駅員の直樹', image: '02-naoki', menu: 'plain', hello: '休憩中に、かけを一杯。', thanks: 'ごちそうさま。仕事に戻ります！', late: 'そろそろ持ち場に戻ります。' },

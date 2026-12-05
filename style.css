@@ -520,7 +520,7 @@ button { box-shadow:0 2px 0 var(--ink); }
 .toast { position:absolute; z-index:5; top:34%; left:50%; transform:translateX(-50%); width:max-content; max-width:96%;
   display:grid; justify-items:center; gap:1px; padding:6px 10px; border:2px solid var(--ink); border-radius:10px;
   background:#fff; color:var(--ink); box-shadow:0 3px 0 var(--ink); text-align:center; pointer-events:none;
-  animation:toast-pop 1.7s ease-out forwards; }
+  animation:toast-pop .8s ease-out forwards; }
 .toast::after { content:""; position:absolute; bottom:-9px; left:50%; translate:-50% 0; border:8px solid transparent;
   border-top-color:var(--ink); border-bottom:0; }
 .toast[data-place="0"] { left:16.67%; max-width:32%; }
@@ -604,11 +604,11 @@ button { box-shadow:0 2px 0 var(--ink); }
 /* ジャスト湯切りが決まった瞬間（盛るボタンの上） */
 .toast[data-kind="just"] { background:linear-gradient(180deg, #fff3a0, var(--gold)); padding:6px 16px 7px;
   border-width:3px; box-shadow:0 3px 0 var(--ink), 0 0 0 4px rgba(255,214,0,.35), 0 0 18px rgba(255,190,0,.8);
-  animation:just-pop 1.7s cubic-bezier(.2,1.4,.4,1) forwards; }
+  animation:just-pop .8s cubic-bezier(.2,1.4,.4,1) forwards; }
 .toast[data-kind="just"] b { font-size:1.5rem; letter-spacing:.04em; color:#b01a05; text-shadow:0 2px 0 #fff; }
 .toast[data-kind="just"] small { font-size:.72rem; color:#5a2a00; }
 .toast[data-kind="just"]::before { content:"✦"; position:absolute; top:-12px; right:-8px; font-size:1.1rem; color:#ffb800;
-  text-shadow:0 0 6px #fff; animation:just-spark .5s ease-in-out 3 alternate; }
+  text-shadow:0 0 6px #fff; animation:just-spark .25s ease-in-out 3 alternate; }
 @keyframes just-pop {
   0% { opacity:0; transform:translate(-50%, 10px) scale(.4) rotate(-6deg); }
   14% { opacity:1; transform:translate(-50%, 0) scale(1.18) rotate(2deg); }

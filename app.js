@@ -1021,7 +1021,7 @@ function showToast({ text, sub = '', at, kind = 'info' }) {
   } else {
     $('seats').append(toast);
   }
-  setTimeout(() => toast.remove(), 1700);
+  setTimeout(() => toast.remove(), 800);
 }
 
 function refreshShop() {
